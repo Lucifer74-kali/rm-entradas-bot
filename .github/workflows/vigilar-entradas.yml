@@ -1,0 +1,43 @@
+name: Vigilar entradas socios Real Madrid
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"   # cada 10 minutos (GitHub puede retrasarlo unos minutos)
+  workflow_dispatch:          # botón "Run workflow" para lanzarlo a mano
+
+permissions:
+  contents: write             # para guardar state.json en el repositorio
+
+concurrency:
+  group: vigilar-entradas
+  cancel-in-progress: false
+
+jobs:
+  vigilar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: Comprobar entradas
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          REMINDER_MINUTES: "60"
+        run: python rm_entradas_bot.py
+
+      - name: Guardar estado
+        run: |
+          if [ -n "$(git status --porcelain state.json)" ]; then
+            git config user.name "rm-entradas-bot"
+            git config user.email "rm-entradas-bot@users.noreply.github.com"
+            git add state.json
+            git commit -m "Actualizar estado"
+            git push
+          fi

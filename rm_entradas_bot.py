@@ -402,9 +402,13 @@ def check(dry_run=False, now=None):
         else:
             buy_button = ("🎟️ IR A PREVENTA SOCIOS", link)
             how = ("👉 Pulsa el botón y, en la página del partido, pulsa <b>«Preventa Socios»</b> (con tu "
-                   "sesión de realmadrid.com iniciada). Entrarás en la cola; cuando sea tu turno pulsa "
-                   "<b>«Acceder»</b> y luego <b>«Continuar compra»</b> para elegir asientos y pagar. "
-                   "Si tienes el lanzador abierto en el PC, lo hace él solo.")
+                   "sesión de realmadrid.com iniciada). Entrarás en la cola.\n"
+                   "1️⃣ Cuando sea tu turno, socio 1: número y contraseña → <b>«Acceder»</b>.\n"
+                   "2️⃣ <b>«Añadir más Socios»</b> → socio 2: número y contraseña → <b>«Añadir»</b> "
+                   "(el contador pasa a 2/4).\n"
+                   "3️⃣ <b>«Continuar compra»</b> → eliges asientos y pagas.\n\n"
+                   "💻 Con el lanzador abierto en el PC, todo esto (botón, cola y los dos socios) lo hace "
+                   "él solo en segundos.")
         for s in sales:
             base = f"{m['slug']}|{s['key']}|{s['start'].isoformat()}"
             # 1) Fecha publicada

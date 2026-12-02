@@ -563,8 +563,8 @@ def sale_messages(matches, now):
         lines = [("🟢 <b>Venta para socios ABIERTA</b>" if abierta else "🎟️ <b>Próxima venta para socios</b>"),
                  "", match_header(m), ""] + [sale_line(s) for s in sales]
         lines += ["", "🤖 Pulsa <b>COMPRA AUTOMÁTICA (PC)</b> con el lanzador abierto en el PC: entra en la "
-                  "cola, valida a los socios, elige asientos y se para en la página de pago. "
-                  "<b>Pagar lo haces tú.</b>" + ("" if abierta else " Si la venta aún no ha abierto, "
+                  "cola, valida a los dos socios, pulsa «Continuar compra» y te deja en la página de zonas y "
+                  "asientos. <b>Los asientos y la compra los haces tú.</b>" + ("" if abierta else " Si la venta aún no ha abierto, "
                   "espera y abre Chrome unos minutos antes.")]
         out.append(("\n".join(lines), [auto_button(m), ("📄 Página del partido", m["url"])]))
     return out

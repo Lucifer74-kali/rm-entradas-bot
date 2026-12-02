@@ -42,6 +42,7 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import requests
@@ -51,9 +52,13 @@ CALENDAR_URL = BASE + "/es-ES/calendario?filter-football=primer-equipo-masculino
 TICKETS_LIST_URL = BASE + "/es-ES/entradas?filter-tickets=vip;general&filter-football=primer-equipo-masculino"
 MATCH_TICKETS_URL = BASE + "/es-ES/futbol/partidos/entradas/{slug}"
 # Enlace DIRECTO a la preventa de socios (cola -> «Acceder» con tu usuario de socio -> asientos).
-# Ejemplo real: https://tickets.realmadrid.com/realmadrid_liga_socios/select/2939861/presale
+# La página …/select/<evento>/presale solo abre si antes has pasado por la cola de Queue-it; abierta
+# directamente no carga. Por eso el enlace entra por la cola, igual que el botón «Preventa Socios»:
+# https://oneboxtm.queue-it.net/?c=oneboxtm&e=rm2627socios&t=https://tickets.realmadrid.com/realmadrid_liga_socios/select/2939861
+# Al terminar la cola, la web te lleva sola a …/select/2939861/presale (formulario «Acceder»).
 TICKETS_HOST = "https://tickets.realmadrid.com"
-PRESALE_URL = TICKETS_HOST + "/{channel}/select/{event}/presale"
+SELECT_URL = TICKETS_HOST + "/{channel}/select/{event}"
+QUEUE_URL = "https://oneboxtm.queue-it.net/?c=oneboxtm&e={queue}&t={target}"
 PRESALE_CHANNEL_DEFAULT = os.environ.get("PRESALE_CHANNEL", "realmadrid_liga_socios")
 TICKET_LINK_RE = re.compile(r"tickets\.realmadrid\.com/([a-z0-9_]+)/select/(\d+)", re.I)
 NEWS_URLS = [
@@ -266,9 +271,19 @@ def ticket_links(match):
     return [u for u in urls if isinstance(u, str) and u]
 
 
+def queue_event(now=None):
+    """Nombre de la cola de Queue-it de las ventas para socios: «rm2627socios» en la temporada
+    2026/27 (la temporada cambia en julio). Se puede fijar con la variable QUEUE_EVENT."""
+    if os.environ.get("QUEUE_EVENT"):
+        return os.environ["QUEUE_EVENT"]
+    now = now or datetime.now(TZ)
+    y = now.year if now.month >= 7 else now.year - 1
+    return f"rm{y % 100:02d}{(y + 1) % 100:02d}socios"
+
+
 def presale_url(match):
-    """Enlace directo a la Preventa Socios, p. ej.
-    https://tickets.realmadrid.com/realmadrid_liga_socios/select/2939861/presale
+    """Enlace directo a la Preventa Socios, entrando por la cola, p. ej.
+    https://oneboxtm.queue-it.net/?c=oneboxtm&e=rm2627socios&t=https%3A%2F%2Ftickets.realmadrid.com%2Frealmadrid_liga_socios%2Fselect%2F2939861
 
     El número del evento sale de los enlaces de compra del partido (VIP / público general).
     El canal de socios es «realmadrid_<competición>_socios», que se deduce del canal VIP
@@ -289,7 +304,8 @@ def presale_url(match):
             if mm:
                 channel = f"realmadrid_{mm.group(1)}_socios"
                 break
-    return PRESALE_URL.format(channel=channel or PRESALE_CHANNEL_DEFAULT, event=event)
+    target = SELECT_URL.format(channel=channel or PRESALE_CHANNEL_DEFAULT, event=event)
+    return QUEUE_URL.format(queue=queue_event(), target=quote(target, safe=""))
 
 
 def get_ticket_news():
@@ -392,7 +408,7 @@ def check(dry_run=False, now=None):
 
     for m in matches:
         sales = socio_sales(m)
-        # Enlace DIRECTO a la preventa de socios (…/select/<evento>/presale). Lleva a la cola y,
+        # Enlace DIRECTO a la preventa de socios (por la cola de Queue-it). Lleva a la cola y,
         # cuando es tu turno, al formulario «Acceder» y después a elegir asientos.
         # Si el club no publica el número del evento, se usa la página del partido.
         direct = presale_url(m)

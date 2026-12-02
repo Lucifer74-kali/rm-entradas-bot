@@ -57,9 +57,9 @@ python rm_entradas_bot.py --loop 300    # vigila cada 5 minutos mientras esté a
 
 Los avisos del bot llevan el **enlace directo a la Preventa Socios** de cada partido, con este formato:
 
-`https://tickets.realmadrid.com/realmadrid_liga_socios/select/<evento>/presale`
+`https://oneboxtm.queue-it.net/?c=oneboxtm&e=rm2627socios&t=https://tickets.realmadrid.com/realmadrid_liga_socios/select/<evento>`
 
-El número del evento lo saca de la web del club, y el canal de socios lo deduce de la competición (`realmadrid_liga_socios` para LaLiga). Ese enlace te mete en la cola. Cuando es tu turno pulsas **«Acceder»** (usuario y contraseña de socio) y **«Continuar compra»**, y ya estás eligiendo asientos. Debajo va también el botón «Página del partido», por si el enlace directo fallase en alguna competición. El lanzador hace todo esto solo en tu PC:
+El número del evento lo saca de la web del club, y el canal de socios lo deduce de la competición (`realmadrid_liga_socios` para LaLiga). La cola (`rm2627socios`) cambia cada temporada en julio; se puede fijar con la variable `QUEUE_EVENT`. Ese enlace te mete en la cola, igual que el botón «Preventa Socios» de la web (la página `…/presale` no se puede abrir directamente sin pasar antes por la cola). Cuando es tu turno pulsas **«Acceder»** (usuario y contraseña de socio) y **«Continuar compra»**, y ya estás eligiendo asientos. Debajo va también el botón «Página del partido», por si el enlace directo fallase en alguna competición. El lanzador hace todo esto solo en tu PC:
 
 1. 10 minutos antes (`MINUTOS_ANTES`) abre Chrome con tu sesión de socio iniciada.
 2. A la hora exacta de apertura abre el enlace directo de la preventa y entra en la cola. Si el club no publica el número del evento, pulsa «Preventa Socios» en la página del partido.

@@ -8,7 +8,7 @@ Qué hace:
      iniciada en la página del partido. Si la sesión ha caducado, inicia sesión por ti
      (con el usuario y la contraseña de tu fichero .env) o te deja la ventana para hacerlo tú.
   3. Justo a la hora de apertura abre el enlace DIRECTO de la preventa
-     (https://tickets.realmadrid.com/realmadrid_liga_socios/select/<evento>/presale) y entra en
+     (la cola de Queue-it que lleva a …/realmadrid_liga_socios/select/<evento>) y entra en
      la cola. Si no conoce el número del evento, pulsa «Preventa Socios» en la página del partido.
   4. Cuando es tu turno pulsa «Acceder» (usuario y contraseña de socio) y «Continuar compra».
   5. Te deja la ventana delante en la página de asientos. Elegir asientos y pagar lo haces tú.
@@ -409,7 +409,7 @@ def esperar_cierre(ctx):
 
 
 def preventa(slug, apertura=None, nombre=None, directo=None):
-    """directo = enlace …/select/<evento>/presale. Si existe se abre tal cual a la hora de apertura;
+    """directo = enlace a la cola de la preventa (Queue-it -> …/select/<evento>). Si existe se abre tal cual a la hora de apertura;
     si no, se pulsa «Preventa Socios» en la página del partido (método antiguo)."""
     url = bot.MATCH_TICKETS_URL.format(slug=slug)
     nombre = nombre or slug

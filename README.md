@@ -61,7 +61,9 @@ El enlace de la **Preventa Socios** es personal: realmadrid.com lo genera cuando
 2. Recarga justo a la hora de apertura y pulsa «Preventa Socios» en cuanto aparece, así entras en la cola el primero.
 3. Te deja la ventana delante (y te avisa por Telegram si lo configuras). La compra la terminas tú.
 
-**Instalación (una vez, Windows):**
+**Instalación rápida (Windows):** descarga [`instalar.bat`](https://github.com/Lucifer74-kali/rm-entradas-bot/raw/main/instalar.bat) y ábrelo con doble clic. Instala Python si falta, descarga el bot en `C:\Users\<tú>\rm-entradas-bot`, instala todo, crea el acceso directo «Lanzador Preventa RM» en el escritorio y abre Chrome para que inicies sesión.
+
+**Instalación manual (una vez, Windows):**
 
 ```powershell
 pip install -r requirements-lanzador.txt

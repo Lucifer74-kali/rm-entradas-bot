@@ -165,6 +165,39 @@ def pitar():
     threading.Thread(target=_p, daemon=True).start()
 
 
+class Alarma:
+    """Pitido continuo (cada 1,5 s) hasta que se pare o pasen max_s segundos."""
+
+    def __init__(self, max_s=300):
+        self.max_s = max_s
+        self._stop = threading.Event()
+        self._hilo = None
+
+    def sonando(self):
+        return bool(self._hilo and self._hilo.is_alive())
+
+    def empezar(self):
+        if self.sonando():
+            return
+        self._stop.clear()
+
+        def _bucle():
+            fin = time.time() + self.max_s
+            while not self._stop.is_set() and time.time() < fin:
+                try:
+                    import winsound
+                    winsound.Beep(1400, 300)
+                    winsound.Beep(1000, 300)
+                except Exception:  # noqa: BLE001 - no es Windows o no hay altavoz
+                    print("\a", end="", flush=True)
+                self._stop.wait(0.9)
+        self._hilo = threading.Thread(target=_bucle, daemon=True)
+        self._hilo.start()
+
+    def parar(self):
+        self._stop.set()
+
+
 def telegram_activo():
     return bool(os.environ.get("TELEGRAM_BOT_TOKEN") and bot.chat_ids())
 
@@ -538,11 +571,13 @@ class Vigia:
         self.desde = time.time()
         self.ultimo_aviso = 0
         self.avisos_cf = 0
+        self.alarma = Alarma()
 
     def revisar(self, hay_formulario):
         ahora = time.time()
         est = "form" if hay_formulario else estado_pagina(self.page)
         if est != self.estado:
+            self.alarma.parar()
             if self.estado == "cloudflare" and self.avisos_cf:
                 log("Verificación de seguridad superada ✔")
                 notificar("✅ Verificación de seguridad superada. Sigo yo.")
@@ -555,14 +590,14 @@ class Vigia:
             return
         dur = ahora - self.desde
         if est == "cloudflare":
-            if dur > 5 and ahora - self.ultimo_aviso > 120 and self.avisos_cf < 4:
+            if dur > 1 and ahora - self.ultimo_aviso > 120 and self.avisos_cf < 4:
                 self.avisos_cf += 1
                 self.ultimo_aviso = ahora
                 try:
                     self.page.bring_to_front()
                 except Exception:  # noqa: BLE001
                     pass
-                pitar()
+                self.alarma.empezar()  # pita sin parar hasta que la verificación pase
                 if self.avisos_cf == 1:
                     log("⚠️ Cloudflare pide la verificación de seguridad: púlsala tú en la ventana")
                     foto(self.page, "⚠️ La web pide la <b>verificación de seguridad</b> (Cloudflare) y no pasa sola. "
@@ -651,6 +686,7 @@ def acceder_y_continuar(page, minutos=90):
     inicio = None  # cuándo apareció el formulario del 1er socio (empieza a contar el cronómetro)
 
     def continuar_compra():
+        vigia.alarma.parar()
         log(f"Pulso «{continuar.first.inner_text().strip() or 'Continuar compra'}»")
         continuar.first.click()
         seg = time.time() - inicio if inicio else None
@@ -728,6 +764,7 @@ def acceder_y_continuar(page, minutos=90):
             if page.is_closed():
                 raise
         page.wait_for_timeout(50)
+    vigia.alarma.parar()
     log("No he llegado a la página de asientos. Termina tú en la ventana.")
     return False, None
 

@@ -359,10 +359,14 @@ def acceder_y_continuar(page, minutos=90):
             page.wait_for_timeout(100)
         return False
 
+    inicio_socios = None  # momento del primer «Acceder»/«Añadir» (para medir el tiempo de los socios)
+
     def continuar_compra():
         log("Pulso «Continuar compra»")
         continuar.first.click()
         esperar(lambda: not visible(continuar), 5)
+        if inicio_socios:
+            log(f"⏱️ Socios validados y «Continuar compra» en {time.time() - inicio_socios:.1f} s")
         log("✅ Ya estás en la página para elegir asientos")
         return True
 
@@ -385,6 +389,7 @@ def acceder_y_continuar(page, minutos=90):
                     rellenado_para = validados
                     log(f"Formulario rellenado para el socio {num}")
                 if enviar.first.is_enabled():
+                    inicio_socios = inicio_socios or time.time()
                     antes = validados
                     log(f"Pulso «{enviar.first.inner_text().strip()}»")
                     enviar.first.click()

@@ -63,7 +63,7 @@ El número del evento lo saca de la web del club, y el canal de socios lo deduce
 
 1. 10 minutos antes (`MINUTOS_ANTES`) abre Chrome con tu sesión de socio iniciada.
 2. A la hora exacta de apertura abre el enlace directo de la preventa y entra en la cola. Si el club no publica el número del evento, pulsa «Preventa Socios» en la página del partido.
-3. Cuando es tu turno pulsa «Acceder» y luego «Continuar compra». La verificación de Cloudflare no la toca: espera a que se complete sola.
+3. Cuando es tu turno valida a los socios del `.env` («Acceder» y, para cada socio extra, «Añadir más Socios / Madridistas») y luego pulsa «Continuar compra». La verificación de Cloudflare no la toca: espera a que se complete sola.
 4. Te deja la ventana delante en la página de asientos (y te avisa por Telegram si lo configuras). Elegir asientos y pagar lo haces tú.
 
 **Instalación rápida (Windows):** descarga [`instalar.bat`](https://github.com/Lucifer74-kali/rm-entradas-bot/raw/main/instalar.bat) y ábrelo con doble clic. Instala Python si falta, descarga el bot en `C:\Users\<tú>\rm-entradas-bot`, instala todo, crea el acceso directo «Lanzador Preventa RM» en el escritorio y abre Chrome para que inicies sesión.
@@ -77,7 +77,7 @@ copy .env.ejemplo .env        # y rellénalo si quieres (opcional)
 python lanzador_preventa.py --login
 ```
 
-Con `--login` se abre un Chrome propio del lanzador: inicia sesión con tu cuenta de socio y ciérralo. La sesión queda guardada en la carpeta `perfil-chrome` y no hace falta guardar la contraseña. Si además pones `RM_EMAIL` y `RM_PASSWORD` en el `.env`, el lanzador vuelve a iniciar sesión solo cuando la sesión caduque. Si Chrome no autorrellena el formulario «Acceder» de la preventa, pon `RM_SOCIO` (tu número de socio) y `RM_SOCIO_PASSWORD` en el `.env`. Si aparece un captcha o un código, lo resuelves tú en la ventana y el lanzador sigue.
+Con `--login` se abre un Chrome propio del lanzador: inicia sesión con tu cuenta de socio y ciérralo. La sesión queda guardada en la carpeta `perfil-chrome` y no hace falta guardar la contraseña. Si además pones `RM_EMAIL` y `RM_PASSWORD` en el `.env`, el lanzador vuelve a iniciar sesión solo cuando la sesión caduque. Para que el lanzador valide a uno o varios socios en la preventa (hasta 4 en la misma compra), pon en el `.env` `RM_SOCIO_1` y `RM_SOCIO_PASSWORD_1`, `RM_SOCIO_2` y `RM_SOCIO_PASSWORD_2`, etc. El primero entra con «Acceder» y los demás con «Añadir más Socios / Madridistas». Si aparece un captcha o un código, lo resuelves tú en la ventana y el lanzador sigue.
 
 **Uso:** doble clic en `lanzador.bat` (o `python lanzador_preventa.py`) y déjalo abierto. Otras opciones:
 

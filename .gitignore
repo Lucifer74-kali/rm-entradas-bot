@@ -1,0 +1,5 @@
+# Datos que solo deben estar en tu PC (el repositorio es público)
+.env
+perfil-chrome/
+lanzador_state.json
+__pycache__/

@@ -357,8 +357,13 @@ def check(dry_run=False, now=None):
                 if s["start"] > now:
                     messages.append(f"📢 <b>Fecha de venta para socios publicada</b>\n\n{match_header(m)}\n\n"
                                     f"{sale_line(s)}\n\n🔗 {m['url']}")
-            link = s["link"] or m["url"]
-            buy_button = ("🎟️ COMPRAR ENTRADAS", link)
+            # El enlace de la preventa de socios es PERSONAL: realmadrid.com lo genera al pulsar
+            # "Preventa Socios" con la sesión iniciada (el del club es un genérico /verify-access).
+            # Por eso mandamos a la página del partido, que es donde está ese botón.
+            link = m["url"]
+            buy_button = ("🎟️ IR A PREVENTA SOCIOS", link)
+            how = ("👉 En la página pulsa <b>«Preventa Socios»</b> con tu sesión de socio iniciada y "
+                   "entrarás en la cola. Si tienes el lanzador abierto en el PC, lo hace él solo.")
             mins = int((s["start"] - now).total_seconds() // 60)
             # 2) Recordatorio (por defecto 60 min antes)
             k_rem = "rem|" + base
@@ -368,7 +373,7 @@ def check(dry_run=False, now=None):
                 notified.add(k_rem)
                 messages.append((f"⏰ <b>En {mins} min abre la venta para {esc(s['label'])}</b>\n\n"
                                  f"{match_header(m)}\n\n{sale_line(s)}\n\n"
-                                 f"🎟️ Enlace de compra: {link}\n🔗 Info: {m['url']}", buy_button))
+                                 f"{how}\n\n🎟️ {link}", buy_button))
             # 2b) Última llamada (por defecto 10 min antes): entrar ya e iniciar sesión
             if (LASTCALL_MINUTES > 0 and k_pre not in notified
                     and s["start"] - timedelta(minutes=LASTCALL_MINUTES) <= now < s["start"]):
@@ -377,8 +382,9 @@ def check(dry_run=False, now=None):
                 messages.append((f"🚨 <b>En {max(mins, 1)} min abre la venta para {esc(s['label'])}</b> "
                                  f"({s['start'].astimezone(TZ).strftime('%H:%M')} h)\n\n"
                                  f"{match_header(m)}\n\n"
-                                 "👉 <b>Pulsa el botón ya</b>, inicia sesión con tu cuenta de socio y deja la "
-                                 "página abierta. Si hay cola virtual, te colocará en ella en cuanto llegues.\n\n"
+                                 "👉 <b>Pulsa el botón ya</b> e inicia sesión con tu cuenta de socio. El botón "
+                                 "«Preventa Socios» aparece en la página justo a la hora de apertura: recarga "
+                                 "entonces y púlsalo para entrar en la cola. (El lanzador del PC lo hace solo.)\n\n"
                                  f"🎟️ {link}", buy_button))
             # 3) Venta abierta
             k_open = "open|" + base
@@ -387,8 +393,7 @@ def check(dry_run=False, now=None):
                 notified.update({k_open, k_rem, k_pre})
                 fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] else ""
                 messages.append((f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n\n"
-                                 f"🎟️ <b>Comprar:</b> {link}\n\n"
-                                 f"{match_header(m)}{fin}\nℹ️ Info: {m['url']}", buy_button))
+                                 f"{match_header(m)}{fin}\n\n{how}\n\n🎟️ {link}", buy_button))
             elif k_open not in notified and timedelta(0) < s["start"] - now <= timedelta(seconds=EXACT_WAIT_SECONDS):
                 soon.append(s["start"])
 

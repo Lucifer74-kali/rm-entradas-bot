@@ -53,6 +53,33 @@ python rm_entradas_bot.py --test        # mensaje de prueba
 python rm_entradas_bot.py --loop 300    # vigila cada 5 minutos mientras esté abierto
 ```
 
+## Lanzador de la preventa en tu PC (entra solo en la cola)
+
+El enlace de la **Preventa Socios** es personal: realmadrid.com lo genera cuando pulsas el botón «Preventa Socios» con tu sesión iniciada, y ese botón solo aparece a la hora exacta de apertura. Por eso el bot de Telegram te manda a la página del partido, y el lanzador hace el resto en tu PC:
+
+1. 10 minutos antes (`MINUTOS_ANTES`) abre Chrome en la página del partido, con tu sesión de socio ya iniciada.
+2. Recarga justo a la hora de apertura y pulsa «Preventa Socios» en cuanto aparece, así entras en la cola el primero.
+3. Te deja la ventana delante (y te avisa por Telegram si lo configuras). La compra la terminas tú.
+
+**Instalación (una vez, Windows):**
+
+```powershell
+pip install -r requirements-lanzador.txt
+python -m playwright install chromium
+copy .env.ejemplo .env        # y rellénalo si quieres (opcional)
+python lanzador_preventa.py --login
+```
+
+Con `--login` se abre un Chrome propio del lanzador: inicia sesión con tu cuenta de socio y ciérralo. La sesión queda guardada en la carpeta `perfil-chrome` y no hace falta guardar la contraseña. Si además pones `RM_EMAIL` y `RM_PASSWORD` en el `.env`, el lanzador vuelve a iniciar sesión solo cuando la sesión caduque. Si aparece un captcha o un código, lo resuelves tú en la ventana y el lanzador sigue.
+
+**Uso:** doble clic en `lanzador.bat` (o `python lanzador_preventa.py`) y déjalo abierto. Otras opciones:
+
+- `python lanzador_preventa.py --lista`: próximas ventas para socios.
+- `python lanzador_preventa.py --ahora osasuna`: abre ya la preventa de ese partido.
+- `python lanzador_preventa.py --partido osasuna`: vigila solo ese partido.
+
+`.env`, `perfil-chrome/` y `lanzador_state.json` están en `.gitignore`: tu contraseña y tu sesión nunca se suben a GitHub. El PC tiene que estar encendido y sin suspender a la hora de la venta.
+
 ## Comandos útiles
 
 - `--test`: manda un mensaje de prueba.

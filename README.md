@@ -7,20 +7,12 @@ Te avisa por Telegram cuando el Real Madrid publica o abre la venta de entradas 
 | Aviso | Cuándo llega |
 |---|---|
 | 📢 Fecha de venta para socios publicada | En cuanto el club publica la fecha para Socios abonados, Socios no abonados, Socios afectados UEFA, etc. |
-| ⏰ Aviso con enlace «Comprar» 🔊 | 15 minutos antes de que abra (se cambia con `REMINDER_MINUTES`) |
-| 🟢 ¡Ya a la venta! 🔊 | Cuando abre la venta, con el enlace para comprar |
+| ⏰ Recordatorio | 60 minutos antes de que abra (se cambia con `REMINDER_MINUTES`) |
+| 🟢 ¡Ya a la venta! | Cuando abre la venta, con el enlace para comprar |
 | ✈️ Partido fuera | Cuando aparece información de entradas en un partido fuera de casa |
 | 📰 Noticia sobre entradas | Cuando realmadrid.com publica una noticia de entradas (así anuncia el club las ventas para partidos fuera y finales) |
 
 La primera vez que se ejecuta te manda un resumen de los próximos partidos y no repite lo que ya estaba publicado.
-
-## Tono «¡Hala Madrid!» x3 🔊
-
-Solo los avisos con el enlace de compra (🔊) hacen sonar el móvil; el resto llegan en silencio. Para que suenen con «¡Hala Madrid!» repetido 3 veces:
-
-1. En GitHub: **Actions → Vigilar entradas socios Real Madrid → Run workflow**, marca **«Mandar al chat el tono…»** y pulsa **Run workflow**. El bot te manda el audio `sonidos/hala_madrid_x3.mp3`.
-2. En el móvil, mantén pulsado el audio → **Guardar para notificaciones**.
-3. Abre la info del chat del bot → **Notificaciones** → **Sonido** → elige «hala_madrid_x3».
 
 ---
 

@@ -24,12 +24,6 @@ Uso:
   python rm_entradas_bot.py --test          # manda un mensaje de prueba a Telegram
   python rm_entradas_bot.py --get-chat-id   # te dice tu chat_id (escríbele antes al bot)
   python rm_entradas_bot.py --status        # manda un resumen de lo que hay ahora mismo
-  python rm_entradas_bot.py --sonido        # manda el audio «¡Hala Madrid!» x3 para ponerlo como tono del chat
-
-Sonido «¡Hala Madrid!»:
-  Los avisos con el enlace de compra (15 min antes y «ya a la venta») llegan CON sonido; el resto de
-  avisos llegan en silencio. Si en Telegram pones sonidos/hala_madrid_x3.mp3 como tono de este chat,
-  solo sonará «¡Hala Madrid!» x3 cuando llegue el enlace de compra.
 
 Variables de entorno:
   TELEGRAM_BOT_TOKEN   token que te da @BotFather
@@ -97,7 +91,6 @@ MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 STATE_FILE = Path(os.environ.get("STATE_FILE", SCRIPT_DIR / "state.json"))
-SONIDO_FILE = SCRIPT_DIR / "sonidos" / "hala_madrid_x3.mp3"
 REMINDER_MINUTES = int(os.environ.get("REMINDER_MINUTES", "15"))
 # Si el aviso de REMINDER_MINUTES antes toca dentro de los próximos ESPERA_MAX_MIN minutos, la pasada
 # espera hasta ese minuto exacto para mandarlo (GitHub solo ejecuta el bot cada ~10 min).
@@ -284,10 +277,9 @@ def chat_ids():
     return [c.strip() for c in os.environ.get("TELEGRAM_CHAT_ID", "").split(",") if c.strip()]
 
 
-def send(text, dry_run=False, sonido=False):
-    """Manda un aviso. Solo los que llevan sonido=True hacen sonar el móvil (tono «¡Hala Madrid!»)."""
+def send(text, dry_run=False):
     if dry_run:
-        print(f"\n----- AVISO {'🔊' if sonido else '🔕'} -----\n" + re.sub(r"<[^>]+>", "", text) + "\n-----------------")
+        print("\n----- AVISO -----\n" + re.sub(r"<[^>]+>", "", text) + "\n-----------------")
         return True
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     ids = chat_ids()
@@ -299,41 +291,11 @@ def send(text, dry_run=False, sonido=False):
         try:
             r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
                               json={"chat_id": cid, "text": text, "parse_mode": "HTML",
-                                    "disable_web_page_preview": True,
-                                    "disable_notification": not sonido}, timeout=30)
+                                    "disable_web_page_preview": True}, timeout=30)
             if not r.ok:
                 ok = False
                 log("Error de Telegram:", r.status_code, r.text[:300])
         except requests.RequestException as e:
-            ok = False
-            log("Error de Telegram:", e)
-    return ok
-
-
-def send_sonido():
-    """Manda el audio «¡Hala Madrid!» x3 al chat para guardarlo como tono de notificación."""
-    token = os.environ.get("TELEGRAM_BOT_TOKEN")
-    ids = chat_ids()
-    if not token or not ids:
-        log("Faltan TELEGRAM_BOT_TOKEN o TELEGRAM_CHAT_ID")
-        return False
-    caption = ("🔊 <b>Tono «¡Hala Madrid!» x3</b>\n\n"
-               "Para que suene al llegar el enlace de compra:\n"
-               "1. Mantén pulsado este audio → <b>Guardar para notificaciones</b>.\n"
-               "2. Abre la info de este chat → <b>Notificaciones</b> → <b>Sonido</b> → elige «hala_madrid_x3».\n\n"
-               "Los avisos con el enlace de compra llegan con sonido; el resto, en silencio.")
-    ok = True
-    for cid in ids:
-        try:
-            with open(SONIDO_FILE, "rb") as f:
-                r = requests.post(f"https://api.telegram.org/bot{token}/sendAudio",
-                                  data={"chat_id": cid, "caption": caption, "parse_mode": "HTML",
-                                        "title": "¡Hala Madrid! x3", "performer": "EntradasRM"},
-                                  files={"audio": ("hala_madrid_x3.mp3", f, "audio/mpeg")}, timeout=60)
-            if not r.ok:
-                ok = False
-                log("Error de Telegram:", r.status_code, r.text[:300])
-        except (requests.RequestException, OSError) as e:
             ok = False
             log("Error de Telegram:", e)
     return ok
@@ -385,7 +347,6 @@ def check(dry_run=False, now=None):
     seen_news = set(state.get("news", []))
     away_info = dict(state.get("away_info", {}))
     messages = []
-    con_sonido = set()  # índices de messages que llevan el enlace de compra (suenan)
     pendientes = []  # avisos de «15 min antes» que tocan dentro de poco: (hora, clave, partido, venta)
 
     matches = get_matches()
@@ -408,7 +369,6 @@ def check(dry_run=False, now=None):
             if REMINDER_MINUTES > 0 and k_rem not in notified and now < s["start"]:
                 if aviso_at <= now:
                     notified.add(k_rem)
-                    con_sonido.add(len(messages))
                     messages.append(aviso_previo(m, s, now))
                 elif aviso_at <= now + timedelta(minutes=ESPERA_MAX_MIN):
                     pendientes.append((aviso_at, k_rem, m, s))
@@ -419,7 +379,6 @@ def check(dry_run=False, now=None):
                 notified.add(k_open)
                 notified.add(k_rem)
                 fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] else ""
-                con_sonido.add(len(messages))
                 messages.append(f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n\n{match_header(m)}{fin}\n\n"
                                 f"🎟️ Comprar: {m['url']}")
 
@@ -445,11 +404,10 @@ def check(dry_run=False, now=None):
         # Primera ejecución: no inundar con todo lo existente; mandar un resumen.
         messages = [build_status(matches, now, intro="✅ <b>Bot de entradas del Real Madrid activado</b>\n"
                                                      "Te avisaré cuando salgan entradas para socios.\n")]
-        con_sonido = set()
 
     sent_ok = True
-    for i, msg in enumerate(messages):
-        sent_ok &= send(msg, dry_run=dry_run, sonido=i in con_sonido)
+    for msg in messages:
+        sent_ok &= send(msg, dry_run=dry_run)
         time.sleep(1)
 
     # Avisos de «15 min antes» que tocan dentro de poco: se espera al minuto exacto y se mandan.
@@ -459,7 +417,7 @@ def check(dry_run=False, now=None):
             log(f"Espero {int(falta)} s para avisar {REMINDER_MINUTES} min antes de {m['name']} ({s['label']})")
             time.sleep(falta)
         msg = aviso_previo(m, s, datetime.now(timezone.utc) if not dry_run else aviso_at)
-        if send(msg, dry_run=dry_run, sonido=True):
+        if send(msg, dry_run=dry_run):
             notified.add(k_rem)
             messages.append(msg)
 
@@ -525,15 +483,12 @@ def main():
     p.add_argument("--test", action="store_true", help="enviar mensaje de prueba")
     p.add_argument("--get-chat-id", action="store_true", help="mostrar tu chat_id")
     p.add_argument("--status", action="store_true", help="enviar resumen del estado actual")
-    p.add_argument("--sonido", action="store_true", help="enviar el audio «¡Hala Madrid!» x3 para el tono del chat")
     a = p.parse_args()
 
     if a.get_chat_id:
         return get_chat_id()
-    if a.sonido:
-        sys.exit(0 if send_sonido() else 1)
     if a.test:
-        ok = send("👋 Prueba del bot de entradas del Real Madrid: ¡funciona!", dry_run=a.dry_run, sonido=True)
+        ok = send("👋 Prueba del bot de entradas del Real Madrid: ¡funciona!", dry_run=a.dry_run)
         sys.exit(0 if ok else 1)
     if a.status:
         now = datetime.now(timezone.utc)

@@ -15,7 +15,7 @@ concurrency:
 jobs:
   vigilar:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 20  # puede esperar hasta 12 min al aviso de «15 min antes»
     steps:
       - uses: actions/checkout@v4
 
@@ -29,7 +29,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          REMINDER_MINUTES: "60"
+          REMINDER_MINUTES: "15"
         run: python rm_entradas_bot.py
 
       - name: Guardar estado

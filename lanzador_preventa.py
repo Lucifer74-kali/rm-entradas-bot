@@ -336,15 +336,28 @@ def acceder_y_continuar(page, minutos=90):
     def contador():
         """Lee «N/4» del panel de socios (None si no aparece)."""
         try:
-            m = re.search(r"\b([1-4])\s*/\s*4\b", page.locator("body").inner_text(timeout=2000))
+            m = re.search(r"\b([1-4])\s*/\s*4\b", page.locator("body").inner_text(timeout=500))
             return int(m.group(1)) if m else None
         except Exception:  # noqa: BLE001
             return None
 
+    def esperar(cond, max_s):
+        """Comprueba cond() cada 0,1 s hasta que se cumpla (True) o pasen max_s segundos (False).
+        Así no se pierde tiempo con esperas fijas: en cuanto la página responde, sigue."""
+        limite = time.time() + max_s
+        while time.time() < limite:
+            try:
+                if cond():
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+            page.wait_for_timeout(100)
+        return False
+
     def continuar_compra():
         log("Pulso «Continuar compra»")
         continuar.first.click()
-        page.wait_for_timeout(1500)
+        esperar(lambda: not visible(continuar), 5)
         log("✅ Ya estás en la página para elegir asientos")
         return True
 
@@ -370,7 +383,10 @@ def acceder_y_continuar(page, minutos=90):
                     antes = validados
                     log(f"Pulso «{enviar.first.inner_text().strip()}»")
                     enviar.first.click()
-                    page.wait_for_timeout(2500)
+                    # Sigue en cuanto la web confirma el socio (sube el contador o aparecen
+                    # «Añadir más Socios» / «Continuar compra»), sin esperas fijas.
+                    esperar(lambda: (contador() or 0) > antes or visible(anadir_mas)
+                            or (visible(continuar) and not visible(enviar)), 8)
                     n = contador()
                     if n and n > antes:
                         validados = n
@@ -386,7 +402,7 @@ def acceder_y_continuar(page, minutos=90):
                 if validados < objetivo and visible(anadir_mas):
                     log("Pulso «Añadir más Socios / Madridistas»")
                     anadir_mas.first.click()
-                    page.wait_for_timeout(1500)
+                    esperar(lambda: visible(enviar), 5)  # formulario del siguiente socio
                     continue
                 return continuar_compra()
             elif "queue" in page.url.lower() and not avisado_cola:
@@ -394,7 +410,7 @@ def acceder_y_continuar(page, minutos=90):
                 avisado_cola = True
         except Exception:  # noqa: BLE001 - la página cambia mientras miramos
             pass
-        page.wait_for_timeout(1000)
+        page.wait_for_timeout(200)
     log("No he llegado a la página de asientos. Termina tú en la ventana.")
     return False
 

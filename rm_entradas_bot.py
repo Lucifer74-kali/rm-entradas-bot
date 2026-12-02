@@ -50,6 +50,12 @@ BASE = "https://www.realmadrid.com"
 CALENDAR_URL = BASE + "/es-ES/calendario?filter-football=primer-equipo-masculino&filter-basketball="
 TICKETS_LIST_URL = BASE + "/es-ES/entradas?filter-tickets=vip;general&filter-football=primer-equipo-masculino"
 MATCH_TICKETS_URL = BASE + "/es-ES/futbol/partidos/entradas/{slug}"
+# Enlace DIRECTO a la preventa de socios (cola -> «Acceder» con tu usuario de socio -> asientos).
+# Ejemplo real: https://tickets.realmadrid.com/realmadrid_liga_socios/select/2939861/presale
+TICKETS_HOST = "https://tickets.realmadrid.com"
+PRESALE_URL = TICKETS_HOST + "/{channel}/select/{event}/presale"
+PRESALE_CHANNEL_DEFAULT = os.environ.get("PRESALE_CHANNEL", "realmadrid_liga_socios")
+TICKET_LINK_RE = re.compile(r"tickets\.realmadrid\.com/([a-z0-9_]+)/select/(\d+)", re.I)
 NEWS_URLS = [
     BASE + "/es-ES/noticias",
     BASE + "/es-ES/noticias/club",
@@ -249,6 +255,43 @@ def socio_sales(match):
     return [s for s in sales.values() if s["start"]]
 
 
+def ticket_links(match):
+    """Todas las URLs de entradas que publica el club para un partido."""
+    urls = []
+    for slot in (match.get("ti") or {}).get("purchasesSlots") or []:
+        urls.append((slot.get("ticketLink") or {}).get("url"))
+    extra = match.get("extra") or {}
+    for x in [extra.get("ticketsLink")] + list(extra.get("additionalLinks") or []):
+        urls.append(x.get("url") if isinstance(x, dict) else x)
+    return [u for u in urls if isinstance(u, str) and u]
+
+
+def presale_url(match):
+    """Enlace directo a la Preventa Socios, p. ej.
+    https://tickets.realmadrid.com/realmadrid_liga_socios/select/2939861/presale
+
+    El número del evento sale de los enlaces de compra del partido (VIP / público general).
+    El canal de socios es «realmadrid_<competición>_socios», que se deduce del canal VIP
+    («realmadrid_ligamatchday» -> «realmadrid_liga_socios»). Si no hay datos, None.
+    """
+    event, channels = None, []
+    for url in ticket_links(match):
+        mm = TICKET_LINK_RE.search(url)
+        if mm:
+            event = event or mm.group(2)
+            channels.append(mm.group(1).lower())
+    if not event:
+        return None
+    channel = next((c for c in channels if c.endswith("_socios")), None)
+    if not channel:
+        for c in channels:
+            mm = re.fullmatch(r"realmadrid_([a-z]+?)matchday", c)
+            if mm:
+                channel = f"realmadrid_{mm.group(1)}_socios"
+                break
+    return PRESALE_URL.format(channel=channel or PRESALE_CHANNEL_DEFAULT, event=event)
+
+
 def get_ticket_news():
     news = {}
     for url in NEWS_URLS:
@@ -275,9 +318,10 @@ def chat_ids():
 
 
 def send(text, dry_run=False, button=None):
-    """button = (texto, url): añade un botón que abre la URL con un toque."""
+    """button = (texto, url) o lista de (texto, url): botones que abren la URL con un toque."""
+    buttons = [button] if isinstance(button, tuple) else list(button or [])
     if dry_run:
-        extra = f"\n[BOTÓN: {button[0]} -> {button[1]}]" if button else ""
+        extra = "".join(f"\n[BOTÓN: {b[0]} -> {b[1]}]" for b in buttons)
         print("\n----- AVISO -----\n" + re.sub(r"<[^>]+>", "", text) + extra + "\n-----------------")
         return True
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
@@ -289,8 +333,8 @@ def send(text, dry_run=False, button=None):
     for cid in ids:
         try:
             payload = {"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
-            if button:
-                payload["reply_markup"] = {"inline_keyboard": [[{"text": button[0], "url": button[1]}]]}
+            if buttons:
+                payload["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u}] for t, u in buttons]}
             r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload, timeout=30)
             if not r.ok:
                 ok = False
@@ -348,6 +392,21 @@ def check(dry_run=False, now=None):
 
     for m in matches:
         sales = socio_sales(m)
+        # Enlace DIRECTO a la preventa de socios (…/select/<evento>/presale). Lleva a la cola y,
+        # cuando es tu turno, al formulario «Acceder» y después a elegir asientos.
+        # Si el club no publica el número del evento, se usa la página del partido.
+        direct = presale_url(m)
+        link = direct or m["url"]
+        if direct:
+            buy_button = [("🎟️ PREVENTA SOCIOS (DIRECTO)", direct), ("📄 Página del partido", m["url"])]
+            how = ("👉 Pulsa <b>PREVENTA SOCIOS</b>: entras directo en la cola. Cuando sea tu turno pulsa "
+                   "<b>«Acceder»</b> (usuario y contraseña de socio) y luego <b>«Continuar compra»</b> para "
+                   "elegir asientos y pagar. Si el enlace directo fallase, usa «Página del partido» → "
+                   "«Preventa Socios». Si tienes el lanzador abierto en el PC, lo hace él solo.")
+        else:
+            buy_button = ("🎟️ IR A PREVENTA SOCIOS", link)
+            how = ("👉 En la página pulsa <b>«Preventa Socios»</b> con tu sesión de socio iniciada y "
+                   "entrarás en la cola. Si tienes el lanzador abierto en el PC, lo hace él solo.")
         for s in sales:
             base = f"{m['slug']}|{s['key']}|{s['start'].isoformat()}"
             # 1) Fecha publicada
@@ -355,15 +414,8 @@ def check(dry_run=False, now=None):
             if k_ann not in notified:
                 notified.add(k_ann)
                 if s["start"] > now:
-                    messages.append(f"📢 <b>Fecha de venta para socios publicada</b>\n\n{match_header(m)}\n\n"
-                                    f"{sale_line(s)}\n\n🔗 {m['url']}")
-            # El enlace de la preventa de socios es PERSONAL: realmadrid.com lo genera al pulsar
-            # "Preventa Socios" con la sesión iniciada (el del club es un genérico /verify-access).
-            # Por eso mandamos a la página del partido, que es donde está ese botón.
-            link = m["url"]
-            buy_button = ("🎟️ IR A PREVENTA SOCIOS", link)
-            how = ("👉 En la página pulsa <b>«Preventa Socios»</b> con tu sesión de socio iniciada y "
-                   "entrarás en la cola. Si tienes el lanzador abierto en el PC, lo hace él solo.")
+                    messages.append((f"📢 <b>Fecha de venta para socios publicada</b>\n\n{match_header(m)}\n\n"
+                                     f"{sale_line(s)}\n\n🎟️ {link}", buy_button))
             mins = int((s["start"] - now).total_seconds() // 60)
             # 2) Recordatorio (por defecto 60 min antes)
             k_rem = "rem|" + base
@@ -382,10 +434,14 @@ def check(dry_run=False, now=None):
                 messages.append((f"🚨 <b>En {max(mins, 1)} min abre la venta para {esc(s['label'])}</b> "
                                  f"({s['start'].astimezone(TZ).strftime('%H:%M')} h)\n\n"
                                  f"{match_header(m)}\n\n"
-                                 "👉 <b>Pulsa el botón ya</b> e inicia sesión con tu cuenta de socio. El botón "
-                                 "«Preventa Socios» aparece en la página justo a la hora de apertura: recarga "
-                                 "entonces y púlsalo para entrar en la cola. (El lanzador del PC lo hace solo.)\n\n"
-                                 f"🎟️ {link}", buy_button))
+                                 + ("👉 <b>Ten el botón PREVENTA SOCIOS a mano</b> y púlsalo justo a la hora de "
+                                    "apertura (si lo abres antes, recarga en punto). Entrarás en la cola; luego "
+                                    "«Acceder» y «Continuar compra». (El lanzador del PC lo hace solo.)\n\n"
+                                    if direct else
+                                    "👉 <b>Pulsa el botón ya</b> e inicia sesión con tu cuenta de socio. El botón "
+                                    "«Preventa Socios» aparece en la página justo a la hora de apertura: recarga "
+                                    "entonces y púlsalo para entrar en la cola. (El lanzador del PC lo hace solo.)\n\n")
+                                 + f"🎟️ {link}", buy_button))
             # 3) Venta abierta
             k_open = "open|" + base
             still_open = s["end"] is None or now < s["end"]

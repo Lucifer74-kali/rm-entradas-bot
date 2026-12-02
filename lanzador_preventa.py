@@ -7,12 +7,11 @@ Qué hace:
   2. X minutos antes de que abra (por defecto 10), abre Chrome con tu sesión de socio ya
      iniciada en la página del partido. Si la sesión ha caducado, inicia sesión por ti
      (con el usuario y la contraseña de tu fichero .env) o te deja la ventana para hacerlo tú.
-  3. Recarga la página justo a la hora de apertura y pulsa «Preventa Socios» en cuanto
-     aparece. Así entras en la cola de espera en el primer segundo.
-  4. Te deja la ventana delante. La compra (zona, asientos, pago) la haces tú.
-
-Por qué hace falta: el enlace de la preventa es PERSONAL. realmadrid.com lo genera al pulsar
-«Preventa Socios» con la sesión iniciada, así que el bot de Telegram no puede mandártelo hecho.
+  3. Justo a la hora de apertura abre el enlace DIRECTO de la preventa
+     (https://tickets.realmadrid.com/realmadrid_liga_socios/select/<evento>/presale) y entra en
+     la cola. Si no conoce el número del evento, pulsa «Preventa Socios» en la página del partido.
+  4. Cuando es tu turno pulsa «Acceder» (usuario y contraseña de socio) y «Continuar compra».
+  5. Te deja la ventana delante en la página de asientos. Elegir asientos y pagar lo haces tú.
 
 Uso:
   python lanzador_preventa.py --login               # 1ª vez: inicia sesión y queda guardada
@@ -23,6 +22,8 @@ Uso:
 
 Configuración (fichero .env junto a este script; NO lo subas a GitHub):
   RM_EMAIL / RM_PASSWORD   opcional: para iniciar sesión solo si la sesión guardada caduca
+  RM_SOCIO / RM_SOCIO_PASSWORD  opcional: usuario (nº de socio) y contraseña del formulario
+                           «Acceder» de la preventa, si Chrome no los autorrellena
   MINUTOS_ANTES            minutos de antelación con los que abre el navegador (10)
   COLECTIVOS               clubMembersCollective (socios no abonados, por defecto),
                            varios separados por comas, o "todos"
@@ -281,6 +282,68 @@ def esperar_y_pulsar(ctx, page, url, apertura):
     return None
 
 
+def esperar_apertura(apertura):
+    """Duerme hasta la hora exacta de apertura (si aún no ha llegado)."""
+    if not apertura:
+        return
+    falta = (apertura - datetime.now(timezone.utc)).total_seconds()
+    if falta > 0:
+        log(f"Abro el enlace directo de la preventa a las {apertura.astimezone(bot.TZ):%H:%M:%S}…")
+        time.sleep(falta + 0.5)
+
+
+def acceder_y_continuar(page, minutos=90):
+    """Tras la cola: pulsa «Acceder» en el formulario de socio y luego «Continuar compra».
+
+    El usuario y la contraseña los pone Chrome (autorrelleno) o, si están vacíos, se rellenan con
+    RM_SOCIO / RM_SOCIO_PASSWORD del fichero .env. La verificación de Cloudflare NO se toca: se
+    espera a que se complete sola; si pide algo, la resuelves tú en la ventana.
+    """
+    socio = os.environ.get("RM_SOCIO", "").strip()
+    clave = os.environ.get("RM_SOCIO_PASSWORD", "") or PASSWORD
+    acceder = page.get_by_role("button", name=re.compile(r"^\s*acceder\s*$", re.I))
+    continuar = page.get_by_role("button", name=re.compile(r"continuar compra", re.I))
+    fin = time.time() + minutos * 60
+    avisado_cola = rellenado = pulsado = False
+    while time.time() < fin:
+        try:
+            if continuar.count() and continuar.first.is_visible():
+                log("Pulso «Continuar compra»")
+                continuar.first.click()
+                page.wait_for_timeout(1500)
+                log("✅ Ya estás en la página para elegir asientos")
+                return True
+            if acceder.count() and acceder.first.is_visible():
+                if not rellenado:
+                    usuario = page.get_by_label(re.compile(r"usuario", re.I)).first
+                    clave_in = page.locator(PASS_SEL).first
+                    if socio and usuario.count() and not usuario.input_value():
+                        usuario.fill(socio)
+                    if clave and clave_in.count() and not clave_in.input_value():
+                        clave_in.fill(clave)
+                    rellenado = True
+                if acceder.first.is_enabled() and not pulsado:
+                    log("Pulso «Acceder»")
+                    acceder.first.click()
+                    pulsado = True
+                    page.wait_for_timeout(2500)
+                    continue
+                if pulsado:  # si no avanzó (p. ej. Cloudflare aún no listo), reintenta
+                    pulsado = False
+            elif "queue" in page.url.lower() and not avisado_cola:
+                log("En la cola de espera… cuando sea tu turno pulsaré «Acceder».")
+                avisado_cola = True
+            elif page.locator("text=/Zonas|Precios|Fondo Norte|Lateral/i").first.count() \
+                    and "presale" in page.url:
+                log("✅ Ya estás en la página para elegir asientos")
+                return True
+        except Exception:  # noqa: BLE001 - la página cambia mientras miramos
+            pass
+        page.wait_for_timeout(1000)
+    log("No he llegado a la página de asientos. Termina tú en la ventana.")
+    return False
+
+
 def esperar_cierre(ctx):
     log("Deja la ventana abierta y termina la compra. Cuando cierres Chrome, el lanzador sigue vigilando.")
     try:
@@ -290,7 +353,9 @@ def esperar_cierre(ctx):
         pass
 
 
-def preventa(slug, apertura=None, nombre=None):
+def preventa(slug, apertura=None, nombre=None, directo=None):
+    """directo = enlace …/select/<evento>/presale. Si existe se abre tal cual a la hora de apertura;
+    si no, se pulsa «Preventa Socios» en la página del partido (método antiguo)."""
     url = bot.MATCH_TICKETS_URL.format(slug=slug)
     nombre = nombre or slug
     with sync_playwright() as p:
@@ -300,11 +365,20 @@ def preventa(slug, apertura=None, nombre=None):
         ir(page, url)
         aceptar_cookies(page)
         asegurar_sesion(page, url)
-        destino = esperar_y_pulsar(ctx, page, url, apertura)
+        destino = None
+        if directo:
+            esperar_apertura(apertura)
+            log(f"Abro la preventa directa: {directo}")
+            ir(page, directo)
+            destino = page
+        else:
+            destino = esperar_y_pulsar(ctx, page, url, apertura)
         if destino:
             destino.bring_to_front()
             log(f"✅ Dentro de la preventa / cola: {destino.url}")
-            notificar(f"✅ Ya estás en la preventa de <b>{bot.esc(nombre)}</b>. Ve al PC y termina la compra.")
+            listo = acceder_y_continuar(destino)
+            notificar(f"✅ Ya estás en {'la página de asientos' if listo else 'la preventa'} de "
+                      f"<b>{bot.esc(nombre)}</b>. Ve al PC, elige asientos y paga.")
         else:
             log("No ha aparecido el botón «Preventa Socios». Revisa la página en la ventana abierta.")
             notificar(f"⚠️ No he podido entrar en la preventa de {bot.esc(nombre)}. Mira la ventana del PC.")
@@ -364,7 +438,7 @@ def vigilar(filtro=None):
         notificar(f"Abriendo la preventa de <b>{bot.esc(m['name'])}</b> ({bot.esc(s['label'])}, "
                   f"{st.astimezone(bot.TZ):%H:%M} h) en tu PC.")
         try:
-            preventa(m["slug"], st, m["name"])
+            preventa(m["slug"], st, m["name"], bot.presale_url(m))
         except Exception as e:  # noqa: BLE001
             log("Error en el navegador:", e)
 
@@ -374,7 +448,7 @@ def ahora(texto):
     if ventas:
         st, m, s = ventas[0]
         log(f"{m['name']} · {s['label']} ({bot.fmt_dt(st)})")
-        preventa(m["slug"], st if st > datetime.now(timezone.utc) else None, m["name"])
+        preventa(m["slug"], st if st > datetime.now(timezone.utc) else None, m["name"], bot.presale_url(m))
     elif re.fullmatch(r"[a-z0-9-]+-\d{2}-\d{2}-\d{4}", texto):
         preventa(texto)  # slug exacto aunque no tenga venta para socios publicada
     else:

@@ -55,11 +55,16 @@ python rm_entradas_bot.py --loop 300    # vigila cada 5 minutos mientras esté a
 
 ## Lanzador de la preventa en tu PC (entra solo en la cola)
 
-El enlace de la **Preventa Socios** es personal: realmadrid.com lo genera cuando pulsas el botón «Preventa Socios» con tu sesión iniciada, y ese botón solo aparece a la hora exacta de apertura. Por eso el bot de Telegram te manda a la página del partido, y el lanzador hace el resto en tu PC:
+Los avisos del bot llevan el **enlace directo a la Preventa Socios** de cada partido, con este formato:
 
-1. 10 minutos antes (`MINUTOS_ANTES`) abre Chrome en la página del partido, con tu sesión de socio ya iniciada.
-2. Recarga justo a la hora de apertura y pulsa «Preventa Socios» en cuanto aparece, así entras en la cola el primero.
-3. Te deja la ventana delante (y te avisa por Telegram si lo configuras). La compra la terminas tú.
+`https://tickets.realmadrid.com/realmadrid_liga_socios/select/<evento>/presale`
+
+El número del evento lo saca de la web del club, y el canal de socios lo deduce de la competición (`realmadrid_liga_socios` para LaLiga). Ese enlace te mete en la cola. Cuando es tu turno pulsas **«Acceder»** (usuario y contraseña de socio) y **«Continuar compra»**, y ya estás eligiendo asientos. Debajo va también el botón «Página del partido», por si el enlace directo fallase en alguna competición. El lanzador hace todo esto solo en tu PC:
+
+1. 10 minutos antes (`MINUTOS_ANTES`) abre Chrome con tu sesión de socio iniciada.
+2. A la hora exacta de apertura abre el enlace directo de la preventa y entra en la cola. Si el club no publica el número del evento, pulsa «Preventa Socios» en la página del partido.
+3. Cuando es tu turno pulsa «Acceder» y luego «Continuar compra». La verificación de Cloudflare no la toca: espera a que se complete sola.
+4. Te deja la ventana delante en la página de asientos (y te avisa por Telegram si lo configuras). Elegir asientos y pagar lo haces tú.
 
 **Instalación rápida (Windows):** descarga [`instalar.bat`](https://github.com/Lucifer74-kali/rm-entradas-bot/raw/main/instalar.bat) y ábrelo con doble clic. Instala Python si falta, descarga el bot en `C:\Users\<tú>\rm-entradas-bot`, instala todo, crea el acceso directo «Lanzador Preventa RM» en el escritorio y abre Chrome para que inicies sesión.
 
@@ -72,7 +77,7 @@ copy .env.ejemplo .env        # y rellénalo si quieres (opcional)
 python lanzador_preventa.py --login
 ```
 
-Con `--login` se abre un Chrome propio del lanzador: inicia sesión con tu cuenta de socio y ciérralo. La sesión queda guardada en la carpeta `perfil-chrome` y no hace falta guardar la contraseña. Si además pones `RM_EMAIL` y `RM_PASSWORD` en el `.env`, el lanzador vuelve a iniciar sesión solo cuando la sesión caduque. Si aparece un captcha o un código, lo resuelves tú en la ventana y el lanzador sigue.
+Con `--login` se abre un Chrome propio del lanzador: inicia sesión con tu cuenta de socio y ciérralo. La sesión queda guardada en la carpeta `perfil-chrome` y no hace falta guardar la contraseña. Si además pones `RM_EMAIL` y `RM_PASSWORD` en el `.env`, el lanzador vuelve a iniciar sesión solo cuando la sesión caduque. Si Chrome no autorrellena el formulario «Acceder» de la preventa, pon `RM_SOCIO` (tu número de socio) y `RM_SOCIO_PASSWORD` en el `.env`. Si aparece un captcha o un código, lo resuelves tú en la ventana y el lanzador sigue.
 
 **Uso:** doble clic en `lanzador.bat` (o `python lanzador_preventa.py`) y déjalo abierto. Otras opciones:
 

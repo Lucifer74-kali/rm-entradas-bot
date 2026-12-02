@@ -1,0 +1,65 @@
+name: Compilar APK (app del móvil)
+
+# Compila la app «Preventa RM» para Android y la publica en
+# https://github.com/Lucifer74-kali/rm-entradas-bot/releases/download/apk/PreventaRM.apk
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", ".github/workflows/compilar-apk.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: compilar-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      # Siempre la misma clave de firma: así cada versión nueva se instala encima de la anterior.
+      - name: Recuperar la clave de firma
+        uses: actions/cache@v4
+        with:
+          path: ~/firma
+          key: apk-firma-v1
+
+      - name: Crear la clave de firma (solo la primera vez)
+        run: |
+          mkdir -p ~/firma
+          if [ ! -f ~/firma/preventa.jks ]; then
+            openssl rand -hex 24 | tr -d '\n' > ~/firma/pass
+            keytool -genkeypair -keystore ~/firma/preventa.jks -alias preventarm -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass "$(cat ~/firma/pass)" -keypass "$(cat ~/firma/pass)" \
+              -dname "CN=Preventa RM, O=Lucifer74, C=ES"
+          fi
+
+      - name: Compilar
+        run: |
+          export KEYSTORE_FILE="$HOME/firma/preventa.jks"
+          export KEYSTORE_PASSWORD="$(cat ~/firma/pass)"
+          gradle -p android assembleRelease --no-daemon --stacktrace
+
+      - name: Publicar el APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk PreventaRM.apk
+          gh release view apk >/dev/null 2>&1 || gh release create apk --target "$GITHUB_SHA" \
+            --title "App Preventa RM (Android)" \
+            --notes "Descarga PreventaRM.apk desde el móvil e instálala. Cada cambio en la app sustituye este archivo."
+          gh release upload apk PreventaRM.apk --clobber

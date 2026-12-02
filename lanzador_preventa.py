@@ -96,6 +96,11 @@ MINUTOS_ANTES = int(os.environ.get("MINUTOS_ANTES", "10"))
 COLECTIVOS = os.environ.get("COLECTIVOS", "clubMembersCollective").strip()
 EMAIL = os.environ.get("RM_EMAIL", "").strip()
 PASSWORD = os.environ.get("RM_PASSWORD", "")
+# Segundos que se espera a que la verificación de Cloudflare pase sola en la ventana del lanzador.
+# Si no pasa, Cloudflare ha detectado que es un navegador automático y no la dejará pasar aunque
+# pulses la casilla: el lanzador cierra su ventana y te manda por Telegram la página del partido
+# para que entres tú desde tu Chrome normal o el móvil.
+CLOUDFLARE_SEGUNDOS = float(os.environ.get("CLOUDFLARE_SEGUNDOS", "8"))
 MINUTOS_TRAS_APERTURA = 15  # cuánto sigue intentando pulsar el botón tras la hora de apertura
 AUTO_ASIENTOS = os.environ.get("AUTO_ASIENTOS", "0").strip() == "1"
 OBJETIVO_SEGUNDOS = float(os.environ.get("OBJETIVO_SEGUNDOS", "6"))
@@ -148,9 +153,10 @@ def en_segundo_plano(fn, *a, **kw):
         fn(*a, **kw)
 
 
-def notificar(texto):
+def notificar(texto, boton=None):
+    """boton = (texto, url) opcional: botón bajo el mensaje que abre esa URL."""
     if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"):
-        en_segundo_plano(bot.send, "🖥️ <b>Lanzador PC</b>\n" + texto)
+        en_segundo_plano(bot.send, "🖥️ <b>Lanzador PC</b>\n" + texto, False, boton)
 
 
 def pitar():
@@ -557,11 +563,16 @@ def estado_pagina(page):
     return ""
 
 
+class CloudflareBloquea(Exception):
+    """Cloudflare no deja pasar a la ventana del lanzador: hay que seguir en tu Chrome normal."""
+
+
 class Vigia:
     """Avisa por Telegram (con captura) de en qué punto está la ventana mientras se espera al
     formulario de socios, para que nunca te quedes sin saber qué pasa:
-      - Verificación de Cloudflare atascada: trae la ventana al frente, pita y te pide que pulses
-        TÚ la casilla (el lanzador no toca la verificación). Si sigue sin pasar, te lo dice.
+      - Verificación de Cloudflare: el lanzador no la toca. Si no pasa sola en CLOUDFLARE_SEGUNDOS
+        lanza CloudflareBloquea: Cloudflare ha detectado el navegador automático y no la dejará
+        pasar ni pulsándola a mano, así que hay que seguir desde tu Chrome normal o el móvil.
       - Cola de Queue-it: captura al entrar y cada 5 min (para ver tu posición / tiempo estimado).
       - Página que no reconoce durante 1 min: captura para que veas dónde está."""
 
@@ -590,26 +601,9 @@ class Vigia:
             return
         dur = ahora - self.desde
         if est == "cloudflare":
-            if dur > 1 and ahora - self.ultimo_aviso > 120 and self.avisos_cf < 4:
-                self.avisos_cf += 1
-                self.ultimo_aviso = ahora
-                try:
-                    self.page.bring_to_front()
-                except Exception:  # noqa: BLE001
-                    pass
-                self.alarma.empezar()  # pita sin parar hasta que la verificación pase
-                if self.avisos_cf == 1:
-                    log("⚠️ Cloudflare pide la verificación de seguridad: púlsala tú en la ventana")
-                    foto(self.page, "⚠️ La web pide la <b>verificación de seguridad</b> (Cloudflare) y no pasa sola. "
-                                    "<b>Ve al PC y pulsa tú la casilla</b> «Verifica que eres un ser humano». "
-                                    "En cuanto pase, sigo yo con los socios.")
-                elif self.avisos_cf < 4:
-                    foto(self.page, f"⚠️ Sigo parado en la verificación de seguridad ({int(dur // 60)} min). "
-                                    "Pulsa tú la casilla en la ventana del PC.")
-                else:
-                    foto(self.page, "⛔ La verificación de seguridad no termina de pasar en la ventana del "
-                                    "lanzador: Cloudflare no se fía de ella. Entra tú a mano desde tu Chrome "
-                                    "normal o el móvil con este enlace:\n" + bot.esc(self.page.url))
+            if dur > CLOUDFLARE_SEGUNDOS:
+                log("⛔ Cloudflare no deja pasar a la ventana del lanzador (navegador automático)")
+                raise CloudflareBloquea()
         elif est == "cola":
             if ahora - self.ultimo_aviso > 300:
                 self.ultimo_aviso = ahora
@@ -629,7 +623,7 @@ def acceder_y_continuar(page, minutos=90):
       botón «Añadir». El contador «N/4» de abajo indica cuántos van validados.
     Chrome suele autorrellenar el primer socio en todos los formularios: por eso se sobrescribe
     siempre con el socio que toca. Si no hay socios en el .env, usa lo que autorrellene Chrome.
-    La verificación de Cloudflare NO se toca: si no pasa sola, te avisa para que la pulses tú.
+    La verificación de Cloudflare NO se toca: si no pasa sola, lanza CloudflareBloquea.
     """
     socios = socios_env()
     enviar = page.get_by_role("button", name=re.compile(r"^\s*(acceder|a[ñn]adir)\s*$", re.I)).locator("visible=true")
@@ -760,6 +754,8 @@ def acceder_y_continuar(page, minutos=90):
                 continue
             else:
                 vigia.revisar(False)
+        except CloudflareBloquea:
+            raise
         except Exception:  # noqa: BLE001 - la página cambia mientras miramos
             if page.is_closed():
                 raise
@@ -1089,6 +1085,18 @@ def preventa(slug, apertura=None, nombre=None, directo=None):
                 log("No ha aparecido el botón «Preventa Socios». Revisa la página en la ventana abierta.")
                 notificar(f"⚠️ No he podido entrar en la preventa de {bot.esc(nombre)}. Mira la ventana del PC.")
             esperar_cierre(ctx, grab)
+        except CloudflareBloquea:
+            if grab and grab.activa:
+                grab.parar("Cloudflare no deja pasar a la ventana del lanzador")
+            notificar(
+                f"⛔ Cloudflare no deja pasar a la ventana del lanzador en <b>{bot.esc(nombre)}</b>: detecta "
+                "que es un navegador automático y repite la verificación aunque la marques. He cerrado esa "
+                "ventana.\n\n<b>Entra tú ya desde tu Chrome normal o el móvil:</b>\n"
+                "1. Abre la página del partido (botón de abajo) con tu sesión de realmadrid.com iniciada.\n"
+                "2. Pulsa «Preventa Socios» y pasa la verificación y la cola.\n"
+                "3. «Acceder» con el socio 1, «Añadir más Socios / Madridistas» con el socio 2 y "
+                "«Continuar compra». Si los tienes guardados en Chrome, se rellenan solos.",
+                ("🎟️ Abrir la página del partido", url))
         finally:
             if grab and grab.activa:
                 grab.parar("ventana cerrada antes de llegar al pago")

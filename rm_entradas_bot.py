@@ -418,19 +418,17 @@ def check(dry_run=False, now=None):
                    "elegir asientos y pagar. Si el enlace directo fallase, usa «Página del partido» → "
                    "«Preventa Socios». Si tienes el lanzador abierto en el PC, lo hace él solo.")
         else:
-            buy_button = [auto, ("🎟️ IR A PREVENTA SOCIOS", link)]
-            how = ("🤖 <b>Con el lanzador abierto en el PC no tienes que hacer nada:</b> a la hora de "
-                   "apertura entra solo en la cola, valida a los dos socios, pulsa «Continuar compra» y te "
-                   "deja en la página de zonas y asientos (pitido + aviso aquí). <b>Los asientos y la "
-                   "compra los haces tú.</b> El botón «COMPRA AUTOMÁTICA (PC)» lo fuerza si hiciera falta.\n\n"
-                   "A mano: pulsa el otro botón y, en la página del partido, pulsa <b>«Preventa Socios»</b> (con tu "
-                   "sesión de realmadrid.com iniciada). Entrarás en la cola.\n"
+            buy_button = [("🎟️ COMPRAR DESDE MI CHROME / MÓVIL", link), auto]
+            how = ("👉 <b>Para comprar, entra desde tu Chrome normal o el móvil</b> (botón de arriba), con tu "
+                   "sesión de realmadrid.com iniciada, y pulsa <b>«Preventa Socios»</b>. Pasa la verificación "
+                   "de seguridad y la cola.\n"
                    "1️⃣ Cuando sea tu turno, socio 1: número y contraseña → <b>«Acceder»</b>.\n"
                    "2️⃣ <b>«Añadir más Socios»</b> → socio 2: número y contraseña → <b>«Añadir»</b> "
                    "(el contador pasa a 2/4).\n"
-                   "3️⃣ <b>«Continuar compra»</b> → eliges asientos y pagas.\n\n"
-                   "💻 Con el lanzador abierto en el PC, todo esto (botón, cola y los dos socios) lo hace "
-                   "él solo en segundos.")
+                   "3️⃣ <b>«Continuar compra»</b> → eliges asientos y pagas.\n"
+                   "💡 Guarda los dos socios en el gestor de contraseñas de Chrome y se rellenan solos.\n\n"
+                   "🤖 «COMPRA AUTOMÁTICA (PC)» lo intenta con el lanzador del PC; si Cloudflare lo bloquea, "
+                   "te avisa al momento para que sigas tú.")
         for s in sales:
             base = f"{m['slug']}|{s['key']}|{s['start'].isoformat()}"
             # 1) Fecha publicada
@@ -552,8 +550,8 @@ def build_status(matches, now, intro=""):
 
 
 def sale_messages(matches, now):
-    """Un mensaje por partido con venta para socios abierta o por abrir, con los botones de
-    compra automática (PC) y de la página del partido."""
+    """Un mensaje por partido con venta para socios abierta o por abrir, con el botón de la página
+    del partido (para comprar desde tu Chrome normal o el móvil) y el de compra automática (PC)."""
     out = []
     for m in matches:
         sales = [s for s in socio_sales(m) if s["end"] is None or now < s["end"]]
@@ -562,11 +560,14 @@ def sale_messages(matches, now):
         abierta = any(s["start"] <= now for s in sales)
         lines = [("🟢 <b>Venta para socios ABIERTA</b>" if abierta else "🎟️ <b>Próxima venta para socios</b>"),
                  "", match_header(m), ""] + [sale_line(s) for s in sales]
-        lines += ["", "🤖 Pulsa <b>COMPRA AUTOMÁTICA (PC)</b> con el lanzador abierto en el PC: entra en la "
-                  "cola, valida a los dos socios, pulsa «Continuar compra» y te deja en la página de zonas y "
-                  "asientos. <b>Los asientos y la compra los haces tú.</b>" + ("" if abierta else " Si la venta aún no ha abierto, "
-                  "espera y abre Chrome unos minutos antes.")]
-        out.append(("\n".join(lines), [auto_button(m), ("📄 Página del partido", m["url"])]))
+        lines += ["", "🎟️ <b>Para comprar:</b> pulsa «Comprar desde mi Chrome / móvil». Con tu sesión de "
+                  "realmadrid.com iniciada, pulsa «Preventa Socios», pasa la verificación y la cola, "
+                  "«Acceder» con el socio 1, «Añadir más Socios / Madridistas» con el socio 2 y «Continuar "
+                  "compra». Si guardas los dos socios en el gestor de contraseñas de Chrome, se rellenan solos.",
+                  "", "🤖 <b>COMPRA AUTOMÁTICA (PC)</b> lo intenta con el lanzador del PC; si Cloudflare lo "
+                  "bloquea, te avisa al momento para que sigas tú." + ("" if abierta else
+                  " Si la venta aún no ha abierto, entra unos minutos antes.")]
+        out.append(("\n".join(lines), [("🎟️ Comprar desde mi Chrome / móvil", m["url"]), auto_button(m)]))
     return out
 
 

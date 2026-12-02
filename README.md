@@ -53,66 +53,10 @@ python rm_entradas_bot.py --test        # mensaje de prueba
 python rm_entradas_bot.py --loop 300    # vigila cada 5 minutos mientras esté abierto
 ```
 
-## Lanzador de la preventa en tu PC (entra solo en la cola)
-
-Los avisos del bot llevan a la **página del partido**, donde pulsas **«Preventa Socios»** con tu sesión de realmadrid.com iniciada. No existe un enlace directo fijo a la preventa: ese botón genera en el momento un enlace firmado y caducable (`tickets.realmadrid.com/verify-access?…&sign=…`) ligado a tu sesión, y cualquier enlace montado a mano da «Acceso restringido». Tras la cola pulsas **«Acceder»** y **«Continuar compra»**, y ya estás eligiendo asientos. El lanzador hace todo esto solo en tu PC:
-
-1. 10 minutos antes (`MINUTOS_ANTES`) abre Chrome con tu sesión de socio iniciada.
-2. A la hora exacta de apertura pulsa «Preventa Socios» en la página del partido y entra en la cola.
-3. Cuando es tu turno valida a los socios del `.env` (socio 1 → «Acceder»; socio 2 → «Añadir más Socios / Madridistas» → «Añadir») y pulsa «Continuar compra». Va lo más rápido que deja la web (objetivo: **6 segundos** desde que aparece el formulario) y te dice por Telegram cuánto ha tardado. La cola y la verificación de seguridad de Cloudflare no las toca: en la cola te manda una captura cada 5 min. Si la verificación de Cloudflare no pasa sola en 8 s (`CLOUDFLARE_SEGUNDOS`), es que Cloudflare ha detectado que la ventana del lanzador es un navegador automático y no la dejará pasar ni marcando la casilla a mano: el lanzador cierra su ventana al momento y te manda por Telegram la página del partido para que sigas tú desde tu Chrome normal o el móvil (allí sí pasa).
-
-**Comprar desde tu Chrome normal o el móvil (recomendado si Cloudflare bloquea el lanzador):** los avisos llevan el botón «Comprar desde mi Chrome / móvil». Con tu sesión de realmadrid.com iniciada pulsa «Preventa Socios», pasa la verificación y la cola, y valida a los dos socios («Acceder» y «Añadir más Socios / Madridistas») antes de «Continuar compra». Guarda los dos socios en el gestor de contraseñas de Chrome para que se rellenen solos.
-4. Se para en la **página de zonas y asientos**, trae la ventana al frente, pita tres veces y te avisa por Telegram. **Los asientos y la compra los haces tú.** (Con `AUTO_ASIENTOS=1` elegiría los asientos solo y se pararía en la página de pago.)
-5. **Graba todo el proceso** en vídeo (carpeta `grabaciones`) y te lo manda por Telegram, junto con capturas de cada paso. La grabación se corta sola al llegar a la página de pago, así lo que escribas allí (tarjeta) nunca se graba. La espera en la cola sale a cámara rápida. Para desactivarlo: `GRABAR=0`.
-
-### Sin pulsar nada
-
-El lanzador no necesita que pulses el aviso: lee las mismas fechas que el bot directamente de realmadrid.com (a veces antes de que te llegue el aviso, porque GitHub puede ir unos minutos tarde) y entra solo en cada venta para socios. `instalar.bat` lo deja en el **arranque de Windows**, así que basta con que el PC esté encendido, sin suspender y con sesión iniciada a la hora de la venta. Solo puede haber un lanzador abierto a la vez.
-
-### Botón «🤖 COMPRA AUTOMÁTICA (PC)» en Telegram
-
-Los avisos de venta para socios llevan el botón **«🤖 COMPRA AUTOMÁTICA (PC)»**. Con el lanzador abierto en el PC, al pulsarlo el lanzador abre la preventa de ese partido y hace todo el proceso de arriba hasta la página de pago (si la venta aún no ha abierto, espera y abre Chrome `MINUTOS_ANTES` minutos antes). También vale mandarle al bot el enlace de la página del partido, o reenviarle uno de sus avisos. Los botones pulsados mientras el lanzador estaba cerrado se ignoran.
-
-Para que el bot te vuelva a mandar las ventas abiertas o próximas con ese botón: pestaña **Actions → Enviar resumen de ventas a Telegram → Run workflow**.
-
-Desde el PC también puedes lanzarlo con `python lanzador_preventa.py --enlace <enlace del partido>`.
-
-**Instalación rápida (Windows):** descarga [`instalar.bat`](https://github.com/Lucifer74-kali/rm-entradas-bot/raw/main/instalar.bat) y ábrelo con doble clic. Instala Python si falta, descarga el bot en `C:\Users\<tú>\rm-entradas-bot`, instala todo, crea el acceso directo «Lanzador Preventa RM» en el escritorio y abre Chrome para que inicies sesión.
-
-**Instalación manual (una vez, Windows):**
-
-```powershell
-pip install -r requirements-lanzador.txt
-python -m playwright install chromium
-copy .env.ejemplo .env        # y rellénalo si quieres (opcional)
-python lanzador_preventa.py --login
-```
-
-Con `--login` se abre un Chrome propio del lanzador: inicia sesión con tu cuenta de socio y ciérralo. La sesión queda guardada en la carpeta `perfil-chrome` y no hace falta guardar la contraseña. Si además pones `RM_EMAIL` y `RM_PASSWORD` en el `.env`, el lanzador vuelve a iniciar sesión solo cuando la sesión caduque. Para que el lanzador valide a uno o varios socios en la preventa (hasta 4 en la misma compra), pon en el `.env` `RM_SOCIO_1` y `RM_SOCIO_PASSWORD_1`, `RM_SOCIO_2` y `RM_SOCIO_PASSWORD_2`, etc. El primero entra con «Acceder» y los demás con «Añadir más Socios / Madridistas». Si aparece un captcha o un código, lo resuelves tú en la ventana y el lanzador sigue.
-
-**Uso:** doble clic en `lanzador.bat` (o `python lanzador_preventa.py`) y déjalo abierto. Otras opciones:
-
-- `python lanzador_preventa.py --lista`: próximas ventas para socios.
-- `python lanzador_preventa.py --ahora osasuna`: abre ya la preventa de ese partido.
-- `python lanzador_preventa.py --partido osasuna`: vigila solo ese partido.
-
-`.env`, `perfil-chrome/` y `lanzador_state.json` están en `.gitignore`: tu contraseña y tu sesión nunca se suben a GitHub. El PC tiene que estar encendido y sin suspender a la hora de la venta.
-
-## App para el móvil (Android)
-
-Descarga en el móvil **[PreventaRM.apk](https://github.com/Lucifer74-kali/rm-entradas-bot/releases/download/apk/PreventaRM.apk)** e instálala (Android te pedirá permitir «instalar apps de fuentes desconocidas» para el navegador o Telegram).
-
-1. Abre **Preventa RM**, pon el nº de socio y la contraseña de los dos socios y pulsa «Guardar socios». Se guardan solo en el móvil.
-2. Pulsa «Iniciar sesión en realmadrid.com» e inicia sesión con tu cuenta de socio (solo la primera vez).
-3. En el aviso de Telegram pulsa **«📄 Página del partido»** y ábrelo con Preventa RM (o compártelo con la app, o pega el enlace y pulsa «ENTRAR EN LA PREVENTA»).
-4. La app espera al botón «Preventa Socios» (recarga cada 4 s), entra en la cola, valida a los dos socios, pulsa «Continuar compra» y se para en la página de zonas y asientos: vibra, pita y te dice cuántos segundos ha tardado. **Los asientos y el pago los haces tú.**
-
-Para que los enlaces de realmadrid.com se abran directamente con la app: Ajustes → Aplicaciones → Preventa RM → Abrir de forma predeterminada → Añadir enlace → `www.realmadrid.com`. Cada cambio en la carpeta `android/` vuelve a compilar la app y sustituye el APK.
-
 ## Comandos útiles
 
 - `--test`: manda un mensaje de prueba.
-- `--status`: manda un resumen de los próximos partidos y, por cada venta para socios abierta o próxima, un mensaje con el botón «COMPRA AUTOMÁTICA (PC)».
+- `--status`: manda un resumen de los próximos partidos y sus fechas de venta para socios.
 - `--dry-run`: muestra los avisos en pantalla sin enviarlos.
 - `--get-chat-id`: muestra tu chat_id (escríbele antes al bot).
 

@@ -42,7 +42,6 @@ import sys
 import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import requests
@@ -51,16 +50,6 @@ BASE = "https://www.realmadrid.com"
 CALENDAR_URL = BASE + "/es-ES/calendario?filter-football=primer-equipo-masculino&filter-basketball="
 TICKETS_LIST_URL = BASE + "/es-ES/entradas?filter-tickets=vip;general&filter-football=primer-equipo-masculino"
 MATCH_TICKETS_URL = BASE + "/es-ES/futbol/partidos/entradas/{slug}"
-# La Preventa Socios NO tiene un enlace directo fijo. El botón «Preventa Socios» de la página del
-# partido pide a la web del club (con tu sesión de socio iniciada) un enlace firmado y caducable:
-#   https://tickets.realmadrid.com/verify-access?ts=…&channel-name=…&partner-id=…&session-id=…&sign=…
-# Cualquier enlace montado a mano (…/select/<evento>/presale, o la cola de Queue-it) da
-# «Acceso restringido». Por eso el aviso lleva a la página del partido y ahí se pulsa el botón.
-TICKETS_HOST = "https://tickets.realmadrid.com"
-SELECT_URL = TICKETS_HOST + "/{channel}/select/{event}"
-QUEUE_URL = "https://oneboxtm.queue-it.net/?c=oneboxtm&e={queue}&t={target}"
-PRESALE_CHANNEL_DEFAULT = os.environ.get("PRESALE_CHANNEL", "realmadrid_liga_socios")
-TICKET_LINK_RE = re.compile(r"tickets\.realmadrid\.com/([a-z0-9_]+)/select/(\d+)", re.I)
 NEWS_URLS = [
     BASE + "/es-ES/noticias",
     BASE + "/es-ES/noticias/club",
@@ -101,8 +90,6 @@ MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "
 SCRIPT_DIR = Path(__file__).resolve().parent
 STATE_FILE = Path(os.environ.get("STATE_FILE", SCRIPT_DIR / "state.json"))
 REMINDER_MINUTES = int(os.environ.get("REMINDER_MINUTES", "60"))
-LASTCALL_MINUTES = int(os.environ.get("LASTCALL_MINUTES", "10"))  # aviso "prepárate" justo antes de abrir
-EXACT_WAIT_SECONDS = 170  # si la venta abre en menos de esto, el bot espera y avisa en el segundo exacto
 
 
 # --------------------------------------------------------------------------- utilidades
@@ -260,34 +247,6 @@ def socio_sales(match):
     return [s for s in sales.values() if s["start"]]
 
 
-def ticket_links(match):
-    """Todas las URLs de entradas que publica el club para un partido."""
-    urls = []
-    for slot in (match.get("ti") or {}).get("purchasesSlots") or []:
-        urls.append((slot.get("ticketLink") or {}).get("url"))
-    extra = match.get("extra") or {}
-    for x in [extra.get("ticketsLink")] + list(extra.get("additionalLinks") or []):
-        urls.append(x.get("url") if isinstance(x, dict) else x)
-    return [u for u in urls if isinstance(u, str) and u]
-
-
-def queue_event(now=None):
-    """Nombre de la cola de Queue-it de las ventas para socios: «rm2627socios» en la temporada
-    2026/27 (la temporada cambia en julio). Se puede fijar con la variable QUEUE_EVENT."""
-    if os.environ.get("QUEUE_EVENT"):
-        return os.environ["QUEUE_EVENT"]
-    now = now or datetime.now(TZ)
-    y = now.year if now.month >= 7 else now.year - 1
-    return f"rm{y % 100:02d}{(y + 1) % 100:02d}socios"
-
-
-def presale_url(match):
-    """Antes devolvía un enlace directo a la preventa, pero la web exige un enlace firmado que solo
-    genera el botón «Preventa Socios» con tu sesión iniciada (ver comentario de arriba). Devuelve
-    None para que el aviso lleve a la página del partido, donde se pulsa ese botón."""
-    return None
-
-
 def get_ticket_news():
     news = {}
     for url in NEWS_URLS:
@@ -313,29 +272,9 @@ def chat_ids():
     return [c.strip() for c in os.environ.get("TELEGRAM_CHAT_ID", "").split(",") if c.strip()]
 
 
-AUTO_PREFIX = "auto|"  # callback de los botones «Compra automática»: auto|<slug del partido>
-
-
-def auto_button(match):
-    """Botón que pide al lanzador del PC que haga la compra automática de este partido
-    (cola, los socios y «Continuar compra» hasta la página de asientos). Solo funciona con el
-    lanzador abierto; el lanzador además entra solo en cada venta para socios sin pulsar nada."""
-    data = AUTO_PREFIX + match["slug"]
-    return ("🤖 COMPRA AUTOMÁTICA (PC)", "cb:" + data) if len(data.encode()) <= 64 else None
-
-
-def _boton(t, u):
-    return {"text": t, "callback_data": u[3:]} if u.startswith("cb:") else {"text": t, "url": u}
-
-
-def send(text, dry_run=False, button=None):
-    """button = (texto, url) o lista de (texto, url): botones que abren la URL con un toque.
-    Si la url empieza por «cb:», el botón no abre nada: manda ese dato al lanzador del PC."""
-    buttons = [button] if isinstance(button, tuple) else list(button or [])
-    buttons = [b for b in buttons if b]
+def send(text, dry_run=False):
     if dry_run:
-        extra = "".join(f"\n[BOTÓN: {b[0]} -> {b[1]}]" for b in buttons)
-        print("\n----- AVISO -----\n" + re.sub(r"<[^>]+>", "", text) + extra + "\n-----------------")
+        print("\n----- AVISO -----\n" + re.sub(r"<[^>]+>", "", text) + "\n-----------------")
         return True
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     ids = chat_ids()
@@ -345,10 +284,9 @@ def send(text, dry_run=False, button=None):
     ok = True
     for cid in ids:
         try:
-            payload = {"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
-            if buttons:
-                payload["reply_markup"] = {"inline_keyboard": [[_boton(t, u)] for t, u in buttons]}
-            r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload, timeout=30)
+            r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
+                              json={"chat_id": cid, "text": text, "parse_mode": "HTML",
+                                    "disable_web_page_preview": True}, timeout=30)
             if not r.ok:
                 ok = False
                 log("Error de Telegram:", r.status_code, r.text[:300])
@@ -390,45 +328,19 @@ def h(obj):
 
 
 def check(dry_run=False, now=None):
-    fixed_now = now
     now = now or datetime.now(timezone.utc)
     state = load_state()
     first_run = not state.get("initialized")
     notified = set(state.get("notified", []))
     seen_news = set(state.get("news", []))
     away_info = dict(state.get("away_info", {}))
-    messages = []   # cada aviso: texto o (texto, (texto_botón, url))
-    soon = []       # ventas que abren en los próximos minutos (para avisar en el segundo exacto)
+    messages = []
 
     matches = get_matches()
     log(f"{len(matches)} partidos próximos encontrados")
 
     for m in matches:
         sales = socio_sales(m)
-        # Enlace DIRECTO a la preventa de socios (por la cola de Queue-it). Lleva a la cola y,
-        # cuando es tu turno, al formulario «Acceder» y después a elegir asientos.
-        # Si el club no publica el número del evento, se usa la página del partido.
-        direct = presale_url(m)
-        link = direct or m["url"]
-        auto = auto_button(m)
-        if direct:
-            buy_button = [auto, ("🎟️ PREVENTA SOCIOS (DIRECTO)", direct), ("📄 Página del partido", m["url"])]
-            how = ("👉 Pulsa <b>PREVENTA SOCIOS</b>: entras directo en la cola. Cuando sea tu turno pulsa "
-                   "<b>«Acceder»</b> (usuario y contraseña de socio) y luego <b>«Continuar compra»</b> para "
-                   "elegir asientos y pagar. Si el enlace directo fallase, usa «Página del partido» → "
-                   "«Preventa Socios». Si tienes el lanzador abierto en el PC, lo hace él solo.")
-        else:
-            buy_button = [("🎟️ COMPRAR DESDE MI CHROME / MÓVIL", link), auto]
-            how = ("👉 <b>Para comprar, entra desde tu Chrome normal o el móvil</b> (botón de arriba), con tu "
-                   "sesión de realmadrid.com iniciada, y pulsa <b>«Preventa Socios»</b>. Pasa la verificación "
-                   "de seguridad y la cola.\n"
-                   "1️⃣ Cuando sea tu turno, socio 1: número y contraseña → <b>«Acceder»</b>.\n"
-                   "2️⃣ <b>«Añadir más Socios»</b> → socio 2: número y contraseña → <b>«Añadir»</b> "
-                   "(el contador pasa a 2/4).\n"
-                   "3️⃣ <b>«Continuar compra»</b> → eliges asientos y pagas.\n"
-                   "💡 Guarda los dos socios en el gestor de contraseñas de Chrome y se rellenan solos.\n\n"
-                   "🤖 «COMPRA AUTOMÁTICA (PC)» lo intenta con el lanzador del PC; si Cloudflare lo bloquea, "
-                   "te avisa al momento para que sigas tú.")
         for s in sales:
             base = f"{m['slug']}|{s['key']}|{s['start'].isoformat()}"
             # 1) Fecha publicada
@@ -436,44 +348,26 @@ def check(dry_run=False, now=None):
             if k_ann not in notified:
                 notified.add(k_ann)
                 if s["start"] > now:
-                    messages.append((f"📢 <b>Fecha de venta para socios publicada</b>\n\n{match_header(m)}\n\n"
-                                     f"{sale_line(s)}\n\n🎟️ {link}", buy_button))
-            mins = int((s["start"] - now).total_seconds() // 60)
-            # 2) Recordatorio (por defecto 60 min antes)
+                    messages.append(f"📢 <b>Fecha de venta para socios publicada</b>\n\n{match_header(m)}\n\n"
+                                    f"{sale_line(s)}\n\n🔗 {m['url']}")
+            # 2) Recordatorio
             k_rem = "rem|" + base
-            k_pre = "pre|" + base
-            if (REMINDER_MINUTES > 0 and k_rem not in notified and mins >= LASTCALL_MINUTES
+            if (REMINDER_MINUTES > 0 and k_rem not in notified
                     and s["start"] - timedelta(minutes=REMINDER_MINUTES) <= now < s["start"]):
                 notified.add(k_rem)
-                messages.append((f"⏰ <b>En {mins} min abre la venta para {esc(s['label'])}</b>\n\n"
-                                 f"{match_header(m)}\n\n{sale_line(s)}\n\n"
-                                 f"{how}\n\n🎟️ {link}", buy_button))
-            # 2b) Última llamada (por defecto 10 min antes): entrar ya e iniciar sesión
-            if (LASTCALL_MINUTES > 0 and k_pre not in notified
-                    and s["start"] - timedelta(minutes=LASTCALL_MINUTES) <= now < s["start"]):
-                notified.add(k_pre)
-                notified.add(k_rem)
-                messages.append((f"🚨 <b>En {max(mins, 1)} min abre la venta para {esc(s['label'])}</b> "
-                                 f"({s['start'].astimezone(TZ).strftime('%H:%M')} h)\n\n"
-                                 f"{match_header(m)}\n\n"
-                                 + ("👉 <b>Ten el botón PREVENTA SOCIOS a mano</b> y púlsalo justo a la hora de "
-                                    "apertura (si lo abres antes, recarga en punto). Entrarás en la cola; luego "
-                                    "«Acceder» y «Continuar compra». (El lanzador del PC lo hace solo.)\n\n"
-                                    if direct else
-                                    "👉 <b>Pulsa el botón ya</b> e inicia sesión con tu cuenta de socio. El botón "
-                                    "«Preventa Socios» aparece en la página justo a la hora de apertura: recarga "
-                                    "entonces y púlsalo para entrar en la cola. (El lanzador del PC lo hace solo.)\n\n")
-                                 + f"🎟️ {link}", buy_button))
+                mins = int((s["start"] - now).total_seconds() // 60)
+                messages.append(f"⏰ <b>En {mins} min abre la venta para {esc(s['label'])}</b>\n\n"
+                                f"{match_header(m)}\n\n{sale_line(s)}\n\n🔗 {m['url']}")
             # 3) Venta abierta
             k_open = "open|" + base
             still_open = s["end"] is None or now < s["end"]
             if k_open not in notified and s["start"] <= now and still_open:
-                notified.update({k_open, k_rem, k_pre})
+                notified.add(k_open)
+                notified.add(k_rem)
+                link = s["link"] or m["url"]
                 fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] else ""
-                messages.append((f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n\n"
-                                 f"{match_header(m)}{fin}\n\n{how}\n\n🎟️ {link}", buy_button))
-            elif k_open not in notified and timedelta(0) < s["start"] - now <= timedelta(seconds=EXACT_WAIT_SECONDS):
-                soon.append(s["start"])
+                messages.append(f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n\n{match_header(m)}{fin}\n\n"
+                                f"🎟️ Comprar: {link}\nℹ️ Info: {m['url']}")
 
         # 4) Partidos fuera: cualquier info de entradas nueva
         if not m["home"]:
@@ -500,8 +394,7 @@ def check(dry_run=False, now=None):
 
     sent_ok = True
     for msg in messages:
-        text, button = (msg if isinstance(msg, tuple) else (msg, None))
-        sent_ok &= send(text, dry_run=dry_run, button=button)
+        sent_ok &= send(msg, dry_run=dry_run)
         time.sleep(1)
 
     if sent_ok or dry_run:
@@ -518,15 +411,6 @@ def check(dry_run=False, now=None):
     if not dry_run:
         save_state(state)
     log(f"{len(messages)} aviso(s) {'impresos' if dry_run else 'enviados'}")
-    # Si una venta abre en los próximos minutos, espera y avisa en el segundo exacto de la apertura.
-    if soon and not dry_run and not first_run and fixed_now is None:
-        # Empieza ~3 s antes porque descargar las páginas del club tarda unos segundos.
-        opening = min(soon)
-        wait = (opening - datetime.now(timezone.utc)).total_seconds() - 3
-        if wait <= EXACT_WAIT_SECONDS + 5:
-            log(f"La venta abre en {int(wait) + 3} s: espero para avisar en el momento exacto")
-            time.sleep(max(wait, 0))
-            messages += check(dry_run=dry_run, now=max(opening, datetime.now(timezone.utc)))
     return messages
 
 
@@ -547,28 +431,6 @@ def build_status(matches, now, intro=""):
             lines.append("• Venta para socios: sin fecha publicada")
         lines.append("")
     return "\n".join(lines).strip()
-
-
-def sale_messages(matches, now):
-    """Un mensaje por partido con venta para socios abierta o por abrir, con el botón de la página
-    del partido (para comprar desde tu Chrome normal o el móvil) y el de compra automática (PC)."""
-    out = []
-    for m in matches:
-        sales = [s for s in socio_sales(m) if s["end"] is None or now < s["end"]]
-        if not sales:
-            continue
-        abierta = any(s["start"] <= now for s in sales)
-        lines = [("🟢 <b>Venta para socios ABIERTA</b>" if abierta else "🎟️ <b>Próxima venta para socios</b>"),
-                 "", match_header(m), ""] + [sale_line(s) for s in sales]
-        lines += ["", "🎟️ <b>Para comprar:</b> pulsa «Comprar desde mi Chrome / móvil». Con tu sesión de "
-                  "realmadrid.com iniciada, pulsa «Preventa Socios», pasa la verificación y la cola, "
-                  "«Acceder» con el socio 1, «Añadir más Socios / Madridistas» con el socio 2 y «Continuar "
-                  "compra». Si guardas los dos socios en el gestor de contraseñas de Chrome, se rellenan solos.",
-                  "", "🤖 <b>COMPRA AUTOMÁTICA (PC)</b> lo intenta con el lanzador del PC; si Cloudflare lo "
-                  "bloquea, te avisa al momento para que sigas tú." + ("" if abierta else
-                  " Si la venta aún no ha abierto, entra unos minutos antes.")]
-        out.append(("\n".join(lines), [("🎟️ Comprar desde mi Chrome / móvil", m["url"]), auto_button(m)]))
-    return out
 
 
 # --------------------------------------------------------------------------- CLI
@@ -606,11 +468,7 @@ def main():
         sys.exit(0 if ok else 1)
     if a.status:
         now = datetime.now(timezone.utc)
-        matches = get_matches()
-        ok = send(build_status(matches, now), dry_run=a.dry_run)
-        for text, buttons in sale_messages(matches, now):
-            time.sleep(1)
-            ok &= send(text, dry_run=a.dry_run, button=buttons)
+        ok = send(build_status(get_matches(), now), dry_run=a.dry_run)
         sys.exit(0 if ok else 1)
 
     if a.loop:

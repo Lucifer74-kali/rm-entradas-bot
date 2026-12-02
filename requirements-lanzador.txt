@@ -1,4 +1,0 @@
-requests
-playwright
-tzdata
-imageio-ffmpeg

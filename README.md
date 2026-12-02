@@ -96,6 +96,17 @@ Con `--login` se abre un Chrome propio del lanzador: inicia sesión con tu cuent
 
 `.env`, `perfil-chrome/` y `lanzador_state.json` están en `.gitignore`: tu contraseña y tu sesión nunca se suben a GitHub. El PC tiene que estar encendido y sin suspender a la hora de la venta.
 
+## App para el móvil (Android)
+
+Descarga en el móvil **[PreventaRM.apk](https://github.com/Lucifer74-kali/rm-entradas-bot/releases/download/apk/PreventaRM.apk)** e instálala (Android te pedirá permitir «instalar apps de fuentes desconocidas» para el navegador o Telegram).
+
+1. Abre **Preventa RM**, pon el nº de socio y la contraseña de los dos socios y pulsa «Guardar socios». Se guardan solo en el móvil.
+2. Pulsa «Iniciar sesión en realmadrid.com» e inicia sesión con tu cuenta de socio (solo la primera vez).
+3. En el aviso de Telegram pulsa **«📄 Página del partido»** y ábrelo con Preventa RM (o compártelo con la app, o pega el enlace y pulsa «ENTRAR EN LA PREVENTA»).
+4. La app espera al botón «Preventa Socios» (recarga cada 4 s), entra en la cola, valida a los dos socios, pulsa «Continuar compra» y se para en la página de zonas y asientos: vibra, pita y te dice cuántos segundos ha tardado. **Los asientos y el pago los haces tú.**
+
+Para que los enlaces de realmadrid.com se abran directamente con la app: Ajustes → Aplicaciones → Preventa RM → Abrir de forma predeterminada → Añadir enlace → `www.realmadrid.com`. Cada cambio en la carpeta `android/` vuelve a compilar la app y sustituye el APK.
+
 ## Comandos útiles
 
 - `--test`: manda un mensaje de prueba.

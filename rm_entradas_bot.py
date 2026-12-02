@@ -318,7 +318,8 @@ AUTO_PREFIX = "auto|"  # callback de los botones «Compra automática»: auto|<s
 
 def auto_button(match):
     """Botón que pide al lanzador del PC que haga la compra automática de este partido
-    (cola, socios y asientos hasta la página de pago). Solo funciona con el lanzador abierto."""
+    (cola, los socios y «Continuar compra» hasta la página de asientos). Solo funciona con el
+    lanzador abierto; el lanzador además entra solo en cada venta para socios sin pulsar nada."""
     data = AUTO_PREFIX + match["slug"]
     return ("🤖 COMPRA AUTOMÁTICA (PC)", "cb:" + data) if len(data.encode()) <= 64 else None
 
@@ -418,9 +419,10 @@ def check(dry_run=False, now=None):
                    "«Preventa Socios». Si tienes el lanzador abierto en el PC, lo hace él solo.")
         else:
             buy_button = [auto, ("🎟️ IR A PREVENTA SOCIOS", link)]
-            how = ("🤖 <b>COMPRA AUTOMÁTICA (PC)</b>: con el lanzador abierto en el PC, pulsa ese botón y "
-                   "él entra en la cola, valida a los socios, elige los asientos y se para en la página "
-                   "de pago. <b>Pagar lo haces tú.</b>\n\n"
+            how = ("🤖 <b>Con el lanzador abierto en el PC no tienes que hacer nada:</b> a la hora de "
+                   "apertura entra solo en la cola, valida a los dos socios, pulsa «Continuar compra» y te "
+                   "deja en la página de zonas y asientos (pitido + aviso aquí). <b>Los asientos y la "
+                   "compra los haces tú.</b> El botón «COMPRA AUTOMÁTICA (PC)» lo fuerza si hiciera falta.\n\n"
                    "A mano: pulsa el otro botón y, en la página del partido, pulsa <b>«Preventa Socios»</b> (con tu "
                    "sesión de realmadrid.com iniciada). Entrarás en la cola.\n"
                    "1️⃣ Cuando sea tu turno, socio 1: número y contraseña → <b>«Acceder»</b>.\n"

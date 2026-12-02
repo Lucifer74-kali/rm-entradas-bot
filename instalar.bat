@@ -59,6 +59,16 @@ if defined DESK (
   >> "%DESK%\Lanzador Preventa RM.bat" echo call lanzador.bat
 )
 
+rem Arranque automatico con Windows: el lanzador se abre minimizado al encender el PC y entra
+rem solo en cada venta para socios (no hace falta pulsar nada en Telegram).
+set "INICIO=%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup"
+if exist "%INICIO%" (
+  > "%INICIO%\Lanzador Preventa RM.bat" echo @echo off
+  >> "%INICIO%\Lanzador Preventa RM.bat" echo cd /d "%DEST%"
+  >> "%INICIO%\Lanzador Preventa RM.bat" echo start "Lanzador Preventa RM" /min lanzador.bat
+  echo Arranque automatico con Windows activado.
+)
+
 echo.
 echo [5/5] Se abre Chrome: INICIA SESION con tu cuenta de socio y luego cierra Chrome.
 echo.
@@ -66,7 +76,9 @@ echo.
 
 echo.
 echo ===== Listo =====
-echo Para dejarlo vigilando: doble clic en "Lanzador Preventa RM" en tu escritorio.
+echo El lanzador se abrira solo (minimizado) cada vez que enciendas el PC.
+echo Para abrirlo ahora: doble clic en "Lanzador Preventa RM" en tu escritorio.
+echo IMPORTANTE: rellena en "%DEST%\.env" RM_SOCIO_1 / RM_SOCIO_PASSWORD_1 y RM_SOCIO_2 / RM_SOCIO_PASSWORD_2
 echo Para probarlo ahora con Osasuna: abre "%DEST%\lanzador.bat --ahora osasuna"
 pause
 exit /b 0

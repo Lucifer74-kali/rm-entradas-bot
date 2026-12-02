@@ -59,9 +59,13 @@ Los avisos del bot llevan a la **página del partido**, donde pulsas **«Prevent
 
 1. 10 minutos antes (`MINUTOS_ANTES`) abre Chrome con tu sesión de socio iniciada.
 2. A la hora exacta de apertura pulsa «Preventa Socios» en la página del partido y entra en la cola.
-3. Cuando es tu turno valida a los socios del `.env` («Acceder» y, para cada socio extra, «Añadir más Socios / Madridistas») y luego pulsa «Continuar compra». La verificación de Cloudflare no la toca: espera a que se complete sola.
-4. Elige los asientos solo: pulsa la selección automática / mejor disponible (o tu `ZONA_PREFERIDA`), pone tantas entradas como socios y avanza hasta la **página de pago**, donde se para. **El pago lo haces tú**: nunca pulsa «Pagar» ni acepta condiciones. Si no encuentra cómo elegir asientos solo, te avisa y los eliges tú. Para desactivarlo: `AUTO_ASIENTOS=0`.
+3. Cuando es tu turno valida a los socios del `.env` (socio 1 → «Acceder»; socio 2 → «Añadir más Socios / Madridistas» → «Añadir») y pulsa «Continuar compra». Va lo más rápido que deja la web (objetivo: **6 segundos** desde que aparece el formulario) y te dice por Telegram cuánto ha tardado. La cola y la verificación de Cloudflare no las toca: espera a que se completen solas.
+4. Se para en la **página de zonas y asientos**, trae la ventana al frente, pita tres veces y te avisa por Telegram. **Los asientos y la compra los haces tú.** (Con `AUTO_ASIENTOS=1` elegiría los asientos solo y se pararía en la página de pago.)
 5. **Graba todo el proceso** en vídeo (carpeta `grabaciones`) y te lo manda por Telegram, junto con capturas de cada paso. La grabación se corta sola al llegar a la página de pago, así lo que escribas allí (tarjeta) nunca se graba. La espera en la cola sale a cámara rápida. Para desactivarlo: `GRABAR=0`.
+
+### Sin pulsar nada
+
+El lanzador no necesita que pulses el aviso: lee las mismas fechas que el bot directamente de realmadrid.com (a veces antes de que te llegue el aviso, porque GitHub puede ir unos minutos tarde) y entra solo en cada venta para socios. `instalar.bat` lo deja en el **arranque de Windows**, así que basta con que el PC esté encendido, sin suspender y con sesión iniciada a la hora de la venta. Solo puede haber un lanzador abierto a la vez.
 
 ### Botón «🤖 COMPRA AUTOMÁTICA (PC)» en Telegram
 

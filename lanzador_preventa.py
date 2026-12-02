@@ -11,13 +11,15 @@ Qué hace:
      (la cola de Queue-it que lleva a …/realmadrid_liga_socios/select/<evento>) y entra en
      la cola. Si no conoce el número del evento, pulsa «Preventa Socios» en la página del partido.
   4. Cuando es tu turno pulsa «Acceder» (usuario y contraseña de socio) y «Continuar compra».
-  5. Elige los asientos solo (selección automática / mejor disponible, tantas entradas como
-     socios) y avanza hasta la página de pago. Ahí se para: EL PAGO LO HACES TÚ.
+  5. Se para en la página de elegir zona y asientos, te avisa (pitido + Telegram) y eliges y
+     compras TÚ. Con AUTO_ASIENTOS=1 elegiría los asientos solo y se pararía en el pago.
   6. Graba todo el proceso en vídeo y te lo manda por Telegram, con capturas de cada paso.
      La grabación se corta sola al llegar al pago, así tus datos de tarjeta nunca se graban.
 
-Mientras vigila, si le mandas al bot de Telegram el enlace de un partido (o reenvías uno de
-sus avisos), abre la preventa de ese partido y hace todo lo anterior.
+No hace falta pulsar nada: el lanzador lee las mismas fechas que el bot de Telegram directamente
+de realmadrid.com (incluso antes de que llegue el aviso) y entra solo. Si además le mandas al bot
+el enlace de un partido, reenvías uno de sus avisos o pulsas «COMPRA AUTOMÁTICA (PC)», abre esa
+preventa en el momento. Solo puede haber un lanzador abierto a la vez.
 
 Uso:
   python lanzador_preventa.py --login               # 1ª vez: inicia sesión y queda guardada
@@ -38,7 +40,9 @@ Configuración (fichero .env junto a este script; NO lo subas a GitHub):
   RM_PERFIL                carpeta del perfil de Chrome del lanzador (./perfil-chrome)
   TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID   opcional: te avisa por Telegram de lo que hace,
                            te manda capturas y el vídeo, y recibe los enlaces que le mandes
-  AUTO_ASIENTOS            1 = elige asientos solo y llega al pago (por defecto); 0 = los eliges tú
+  AUTO_ASIENTOS            0 = se para en la página de asientos y los eliges tú (por defecto);
+                           1 = elige asientos solo y llega al pago
+  OBJETIVO_SEGUNDOS        segundos objetivo para validar a los socios y pulsar «Continuar compra» (6)
   ZONA_PREFERIDA           opcional: texto de la zona que prefieres (p. ej. "Fondo Sur")
   GRABAR                   1 = graba el proceso en vídeo (por defecto); 0 = no graba
 """
@@ -49,9 +53,12 @@ import json
 import os
 import re
 import shutil
+import socket
 import subprocess
+import threading
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -90,7 +97,9 @@ COLECTIVOS = os.environ.get("COLECTIVOS", "clubMembersCollective").strip()
 EMAIL = os.environ.get("RM_EMAIL", "").strip()
 PASSWORD = os.environ.get("RM_PASSWORD", "")
 MINUTOS_TRAS_APERTURA = 15  # cuánto sigue intentando pulsar el botón tras la hora de apertura
-AUTO_ASIENTOS = os.environ.get("AUTO_ASIENTOS", "1").strip() != "0"
+AUTO_ASIENTOS = os.environ.get("AUTO_ASIENTOS", "0").strip() == "1"
+OBJETIVO_SEGUNDOS = float(os.environ.get("OBJETIVO_SEGUNDOS", "6"))
+PUERTO_UNICO = 47474  # impide abrir dos lanzadores a la vez (pelearían por Chrome y Telegram)
 ZONA = os.environ.get("ZONA_PREFERIDA", "").strip()
 GRABAR = os.environ.get("GRABAR", "1").strip() != "0"
 ESCUCHAR = os.environ.get("ESCUCHAR_TELEGRAM", "1").strip() != "0"
@@ -127,9 +136,33 @@ log = bot.log
 
 # --------------------------------------------------------------------------- utilidades
 
+# Los envíos a Telegram (textos, capturas, vídeo) van en segundo plano y en orden, para que
+# subir una foto nunca retrase ni un segundo la validación de los socios.
+_TG_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="telegram")
+
+
+def en_segundo_plano(fn, *a, **kw):
+    try:
+        _TG_POOL.submit(fn, *a, **kw)
+    except RuntimeError:  # el programa se está cerrando
+        fn(*a, **kw)
+
+
 def notificar(texto):
     if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"):
-        bot.send("🖥️ <b>Lanzador PC</b>\n" + texto)
+        en_segundo_plano(bot.send, "🖥️ <b>Lanzador PC</b>\n" + texto)
+
+
+def pitar():
+    """Tres pitidos en Windows para que sepas que ya puedes elegir asientos."""
+    def _p():
+        try:
+            import winsound
+            for _ in range(3):
+                winsound.Beep(1200, 250)
+        except Exception:  # noqa: BLE001 - no es Windows o no hay altavoz
+            print("\a", end="", flush=True)
+    threading.Thread(target=_p, daemon=True).start()
 
 
 def telegram_activo():
@@ -158,9 +191,12 @@ def enviar_archivo(metodo, campo, nombre, datos, texto="", extra=None):
     """Manda una foto o un vídeo a cada chat de TELEGRAM_CHAT_ID."""
     if not telegram_activo():
         return
-    for cid in bot.chat_ids():
-        data = {"chat_id": cid, "caption": texto[:1000], "parse_mode": "HTML", **(extra or {})}
-        tg(metodo, data=data, files={campo: (nombre, datos)}, timeout=180)
+
+    def _enviar():
+        for cid in bot.chat_ids():
+            data = {"chat_id": cid, "caption": texto[:1000], "parse_mode": "HTML", **(extra or {})}
+            tg(metodo, data=data, files={campo: (nombre, datos)}, timeout=180)
+    en_segundo_plano(_enviar)
 
 
 def foto(page, texto):
@@ -468,7 +504,9 @@ def socios_env():
 
 
 def acceder_y_continuar(page, minutos=90):
-    """Tras la cola: valida a los socios del .env y luego pulsa «Continuar compra».
+    """Tras la cola: valida a los socios del .env y luego pulsa «Continuar compra» (o «Seguir
+    comprando»). Devuelve (ok, segundos): segundos = desde que aparece el formulario del 1er socio
+    hasta que se pulsa «Continuar compra» (objetivo: OBJETIVO_SEGUNDOS, 6 s).
 
     - 1er socio: formulario «Usuario» + «Contraseña» -> botón «Acceder».
     - Socios extra: «Añadir más Socios / Madridistas» -> formulario «Número» + «Contraseña» ->
@@ -478,9 +516,9 @@ def acceder_y_continuar(page, minutos=90):
     La verificación de Cloudflare NO se toca: se espera a que se complete sola.
     """
     socios = socios_env()
-    enviar = page.get_by_role("button", name=re.compile(r"^\s*(acceder|a[ñn]adir)\s*$", re.I))
+    enviar = page.get_by_role("button", name=re.compile(r"^\s*(acceder|a[ñn]adir)\s*$", re.I)).locator("visible=true")
     anadir_mas = page.get_by_role("button", name=re.compile(r"a[ñn]adir m[aá]s socios", re.I))
-    continuar = page.get_by_role("button", name=re.compile(r"continuar compra", re.I))
+    continuar = page.get_by_role("button", name=re.compile(r"continuar compra|seguir comprando", re.I))
     usuario_re = re.compile(r"usuario|n[úu]mero", re.I)
     # Si la web recuerda al titular, tras la cola salta directamente al mapa de asientos con 1 socio
     # validado (icono de cuenta con un «1»). Entonces el 2º socio se añade desde ese icono →
@@ -498,6 +536,15 @@ def acceder_y_continuar(page, minutos=90):
             return loc.count() and loc.first.is_visible()
         except Exception:  # noqa: BLE001
             return False
+
+    def primero_visible(loc):
+        try:
+            for i in range(min(loc.count(), 6)):
+                if loc.nth(i).is_visible():
+                    return loc.nth(i)
+        except Exception:  # noqa: BLE001
+            pass
+        return None
 
     def contador():
         """Lee «N/4» del panel de socios (None si no aparece)."""
@@ -517,19 +564,21 @@ def acceder_y_continuar(page, minutos=90):
                     return True
             except Exception:  # noqa: BLE001
                 pass
-            page.wait_for_timeout(100)
+            page.wait_for_timeout(50)
         return False
 
-    inicio_socios = None  # momento del primer «Acceder»/«Añadir» (para medir el tiempo de los socios)
+    inicio = None  # cuándo apareció el formulario del 1er socio (empieza a contar el cronómetro)
 
     def continuar_compra():
-        log("Pulso «Continuar compra»")
+        log(f"Pulso «{continuar.first.inner_text().strip() or 'Continuar compra'}»")
         continuar.first.click()
+        seg = time.time() - inicio if inicio else None
+        if seg is not None:
+            nota = "✔" if seg <= OBJETIVO_SEGUNDOS else f"(objetivo {OBJETIVO_SEGUNDOS:g} s: la web tardó en validar)"
+            log(f"⏱️ {validados} socio(s) validados y «Continuar compra» en {seg:.1f} s {nota}")
         esperar(lambda: not visible(continuar), 5)
-        if inicio_socios:
-            log(f"⏱️ Socios validados y «Continuar compra» en {time.time() - inicio_socios:.1f} s")
-        log("✅ Ya estás en la página para elegir asientos")
-        return True
+        log("✅ Ya estás en la página para elegir zona y asientos")
+        return True, seg
 
     while time.time() < fin:
         try:
@@ -539,20 +588,22 @@ def acceder_y_continuar(page, minutos=90):
             if validados >= objetivo and visible(continuar):
                 return continuar_compra()
             if visible(enviar):
-                if socios and rellenado_para != validados:
+                inicio = inicio or time.time()
+                if socios and rellenado_para != validados and validados < len(socios):
                     num, clave = socios[validados]
-                    usuario = page.get_by_label(usuario_re).first
-                    clave_in = page.locator(PASS_SEL).first
-                    if usuario.count():
-                        usuario.fill(num)
-                    if clave and clave_in.count():
-                        clave_in.fill(clave)
+                    # Solo los campos VISIBLES: el formulario del socio anterior puede seguir en la
+                    # página oculto, y rellenarlo haría perder segundos esperando.
+                    usuario = primero_visible(page.get_by_label(usuario_re))
+                    clave_in = primero_visible(page.locator(PASS_SEL))
+                    if usuario:
+                        usuario.fill(num, timeout=2000)
+                    if clave and clave_in:
+                        clave_in.fill(clave, timeout=2000)
                     rellenado_para = validados
                     log(f"Formulario rellenado para el socio {num}")
                 if enviar.first.is_enabled():
-                    inicio_socios = inicio_socios or time.time()
                     antes = validados
-                    log(f"Pulso «{enviar.first.inner_text().strip()}»")
+                    log("Pulso «Acceder»" if antes == 0 else "Pulso «Añadir»")
                     enviar.first.click()
                     # Sigue en cuanto la web confirma el socio (sube el contador o aparecen
                     # «Añadir más Socios» / «Continuar compra»), sin esperas fijas.
@@ -581,8 +632,9 @@ def acceder_y_continuar(page, minutos=90):
                 if mm:
                     validados = max(validados, int(mm.group(1)))
                 if validados >= objetivo:
+                    seg = time.time() - inicio if inicio else None
                     log("✅ Ya estás en la página para elegir asientos con todos los socios validados")
-                    return True
+                    return True, seg
                 log("Mapa de asientos con socios pendientes: abro «Acceso Socio RM / Madridista»")
                 cuenta.first.click()
                 if esperar(lambda: visible(acceso_socio), 3):
@@ -594,9 +646,9 @@ def acceder_y_continuar(page, minutos=90):
                 avisado_cola = True
         except Exception:  # noqa: BLE001 - la página cambia mientras miramos
             pass
-        page.wait_for_timeout(200)
+        page.wait_for_timeout(50)
     log("No he llegado a la página de asientos. Termina tú en la ventana.")
-    return False
+    return False, None
 
 
 def en_pago(page):
@@ -894,19 +946,27 @@ def preventa(slug, apertura=None, nombre=None, directo=None):
                 if grab:
                     grab.seguir(destino)
                 log(f"✅ Dentro de la preventa / cola: {destino.url}")
-                foto(destino, f"Dentro de la preventa / cola de <b>{bot.esc(nombre)}</b>")
-                listo = acceder_y_continuar(destino)
+                # Sin captura aquí: si no hay cola, el formulario sale al instante y no hay que perder ni 0,5 s.
+                notificar(f"Dentro de la preventa / cola de <b>{bot.esc(nombre)}</b>. Cuando sea tu turno "
+                          f"valido a los {len(socios_env()) or 1} socio(s) y pulso «Continuar compra».")
+                listo, seg = acceder_y_continuar(destino)
                 pago = False
                 if listo:
-                    foto(destino, "Socios validados: página de asientos")
+                    destino.bring_to_front()
+                    pitar()
+                    t = f" en <b>{seg:.1f} s</b>" if seg is not None else ""
+                    foto(destino, f"✅ Socios validados{t}. <b>Elige tú la zona y los asientos.</b>")
                     if AUTO_ASIENTOS:
                         pago = elegir_asientos(destino, max(len(socios_env()), 1), grab)
                 if pago:
                     notificar(f"✅ Asientos reservados para <b>{bot.esc(nombre)}</b>. "
                               "<b>Ve al PC y paga</b> antes de que caduque la reserva.")
+                elif listo:
+                    notificar(f"✅ Ya estás en la página de zonas y asientos de <b>{bot.esc(nombre)}</b> con "
+                              f"los socios validados. <b>Ve al PC: elige asientos y compra.</b>")
                 else:
-                    notificar(f"✅ Ya estás en {'la página de asientos' if listo else 'la preventa'} de "
-                              f"<b>{bot.esc(nombre)}</b>. Ve al PC, elige asientos y paga.")
+                    notificar(f"⚠️ Estás en la preventa de <b>{bot.esc(nombre)}</b> pero no he terminado de "
+                              "validar a los socios. Mira la ventana del PC.")
             else:
                 log("No ha aparecido el botón «Preventa Socios». Revisa la página en la ventana abierta.")
                 notificar(f"⚠️ No he podido entrar en la preventa de {bot.esc(nombre)}. Mira la ventana del PC.")
@@ -959,7 +1019,7 @@ def marcar_abierta(m, s, st):
 
 def lanzar_enlace(url, escucha=None):
     """Abre la preventa del partido de un enlace (el que le mandas al bot o --enlace) y hace
-    todo el proceso hasta el pago. Si la venta aún no ha abierto, espera hasta MINUTOS_ANTES."""
+    todo el proceso hasta la página de asientos. Si la venta aún no ha abierto, espera hasta MINUTOS_ANTES."""
     slug, directo = analizar_enlace(url)
     if not slug and not directo:
         log(f"No reconozco el enlace: {url}")
@@ -982,8 +1042,8 @@ def lanzar_enlace(url, escucha=None):
     if apertura:
         lanzar = apertura - timedelta(minutes=MINUTOS_ANTES)
         notificar(f"🔗 Enlace recibido: <b>{bot.esc(nombre or slug)}</b>. La venta abre el "
-                  f"{bot.esc(bot.fmt_dt(apertura))}; abriré Chrome {MINUTOS_ANTES} min antes y lo haré todo "
-                  "hasta el pago.")
+                  f"{bot.esc(bot.fmt_dt(apertura))}; abriré Chrome {MINUTOS_ANTES} min antes, validaré a los socios y "
+                  "te dejaré en la página de asientos.")
         while datetime.now(timezone.utc) < lanzar:
             falta = (lanzar - datetime.now(timezone.utc)).total_seconds()
             otro = escucha.esperar(min(falta, 600)) if escucha else time.sleep(min(falta, 600))
@@ -1066,16 +1126,26 @@ def lista():
         print(f"{bot.fmt_dt(st):<32} {s['label']:<24} {m['name']}   (--ahora {m['slug']})")
 
 
+_CANDADO = None
+
+
 def main():
     ap = argparse.ArgumentParser(description="Lanzador de la preventa de socios del Real Madrid")
     ap.add_argument("--login", action="store_true", help="abrir Chrome para iniciar sesión una vez")
     ap.add_argument("--ahora", metavar="PARTIDO", help="abrir ya la preventa de ese partido (p. ej. osasuna)")
     ap.add_argument("--partido", metavar="TEXTO", help="vigilar solo los partidos que contengan TEXTO")
-    ap.add_argument("--enlace", metavar="URL", help="abrir la preventa del partido de ese enlace y hacerlo todo hasta el pago")
+    ap.add_argument("--enlace", metavar="URL", help="abrir la preventa del partido de ese enlace y llegar a la página de asientos")
     ap.add_argument("--lista", action="store_true", help="ver las próximas ventas para socios")
     ap.add_argument("--minutos", type=int, help="minutos de antelación (por defecto 10)")
     a = ap.parse_args()
-    global MINUTOS_ANTES
+    global MINUTOS_ANTES, _CANDADO
+    if not a.lista:
+        _CANDADO = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            _CANDADO.bind(("127.0.0.1", PUERTO_UNICO))
+        except OSError:
+            sys.exit("Ya hay un lanzador abierto en este PC (mira la barra de tareas). "
+                     "Ciérralo antes de abrir otro.")
     if a.minutos is not None:
         MINUTOS_ANTES = a.minutos
     try:

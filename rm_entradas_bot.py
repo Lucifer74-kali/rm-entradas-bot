@@ -90,6 +90,8 @@ MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "
 SCRIPT_DIR = Path(__file__).resolve().parent
 STATE_FILE = Path(os.environ.get("STATE_FILE", SCRIPT_DIR / "state.json"))
 REMINDER_MINUTES = int(os.environ.get("REMINDER_MINUTES", "60"))
+LASTCALL_MINUTES = int(os.environ.get("LASTCALL_MINUTES", "10"))  # aviso "prepárate" justo antes de abrir
+EXACT_WAIT_SECONDS = 170  # si la venta abre en menos de esto, el bot espera y avisa en el segundo exacto
 
 
 # --------------------------------------------------------------------------- utilidades
@@ -272,9 +274,11 @@ def chat_ids():
     return [c.strip() for c in os.environ.get("TELEGRAM_CHAT_ID", "").split(",") if c.strip()]
 
 
-def send(text, dry_run=False):
+def send(text, dry_run=False, button=None):
+    """button = (texto, url): añade un botón que abre la URL con un toque."""
     if dry_run:
-        print("\n----- AVISO -----\n" + re.sub(r"<[^>]+>", "", text) + "\n-----------------")
+        extra = f"\n[BOTÓN: {button[0]} -> {button[1]}]" if button else ""
+        print("\n----- AVISO -----\n" + re.sub(r"<[^>]+>", "", text) + extra + "\n-----------------")
         return True
     token = os.environ.get("TELEGRAM_BOT_TOKEN")
     ids = chat_ids()
@@ -284,9 +288,10 @@ def send(text, dry_run=False):
     ok = True
     for cid in ids:
         try:
-            r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage",
-                              json={"chat_id": cid, "text": text, "parse_mode": "HTML",
-                                    "disable_web_page_preview": True}, timeout=30)
+            payload = {"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
+            if button:
+                payload["reply_markup"] = {"inline_keyboard": [[{"text": button[0], "url": button[1]}]]}
+            r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload, timeout=30)
             if not r.ok:
                 ok = False
                 log("Error de Telegram:", r.status_code, r.text[:300])
@@ -328,13 +333,15 @@ def h(obj):
 
 
 def check(dry_run=False, now=None):
+    fixed_now = now
     now = now or datetime.now(timezone.utc)
     state = load_state()
     first_run = not state.get("initialized")
     notified = set(state.get("notified", []))
     seen_news = set(state.get("news", []))
     away_info = dict(state.get("away_info", {}))
-    messages = []
+    messages = []   # cada aviso: texto o (texto, (texto_botón, url))
+    soon = []       # ventas que abren en los próximos minutos (para avisar en el segundo exacto)
 
     matches = get_matches()
     log(f"{len(matches)} partidos próximos encontrados")
@@ -350,24 +357,40 @@ def check(dry_run=False, now=None):
                 if s["start"] > now:
                     messages.append(f"📢 <b>Fecha de venta para socios publicada</b>\n\n{match_header(m)}\n\n"
                                     f"{sale_line(s)}\n\n🔗 {m['url']}")
-            # 2) Recordatorio
+            link = s["link"] or m["url"]
+            buy_button = ("🎟️ COMPRAR ENTRADAS", link)
+            mins = int((s["start"] - now).total_seconds() // 60)
+            # 2) Recordatorio (por defecto 60 min antes)
             k_rem = "rem|" + base
-            if (REMINDER_MINUTES > 0 and k_rem not in notified
+            k_pre = "pre|" + base
+            if (REMINDER_MINUTES > 0 and k_rem not in notified and mins >= LASTCALL_MINUTES
                     and s["start"] - timedelta(minutes=REMINDER_MINUTES) <= now < s["start"]):
                 notified.add(k_rem)
-                mins = int((s["start"] - now).total_seconds() // 60)
-                messages.append(f"⏰ <b>En {mins} min abre la venta para {esc(s['label'])}</b>\n\n"
-                                f"{match_header(m)}\n\n{sale_line(s)}\n\n🔗 {m['url']}")
+                messages.append((f"⏰ <b>En {mins} min abre la venta para {esc(s['label'])}</b>\n\n"
+                                 f"{match_header(m)}\n\n{sale_line(s)}\n\n"
+                                 f"🎟️ Enlace de compra: {link}\n🔗 Info: {m['url']}", buy_button))
+            # 2b) Última llamada (por defecto 10 min antes): entrar ya e iniciar sesión
+            if (LASTCALL_MINUTES > 0 and k_pre not in notified
+                    and s["start"] - timedelta(minutes=LASTCALL_MINUTES) <= now < s["start"]):
+                notified.add(k_pre)
+                notified.add(k_rem)
+                messages.append((f"🚨 <b>En {max(mins, 1)} min abre la venta para {esc(s['label'])}</b> "
+                                 f"({s['start'].astimezone(TZ).strftime('%H:%M')} h)\n\n"
+                                 f"{match_header(m)}\n\n"
+                                 "👉 <b>Pulsa el botón ya</b>, inicia sesión con tu cuenta de socio y deja la "
+                                 "página abierta. Si hay cola virtual, te colocará en ella en cuanto llegues.\n\n"
+                                 f"🎟️ {link}", buy_button))
             # 3) Venta abierta
             k_open = "open|" + base
             still_open = s["end"] is None or now < s["end"]
             if k_open not in notified and s["start"] <= now and still_open:
-                notified.add(k_open)
-                notified.add(k_rem)
-                link = s["link"] or m["url"]
+                notified.update({k_open, k_rem, k_pre})
                 fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] else ""
-                messages.append(f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n\n{match_header(m)}{fin}\n\n"
-                                f"🎟️ Comprar: {link}\nℹ️ Info: {m['url']}")
+                messages.append((f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n\n"
+                                 f"🎟️ <b>Comprar:</b> {link}\n\n"
+                                 f"{match_header(m)}{fin}\nℹ️ Info: {m['url']}", buy_button))
+            elif k_open not in notified and timedelta(0) < s["start"] - now <= timedelta(seconds=EXACT_WAIT_SECONDS):
+                soon.append(s["start"])
 
         # 4) Partidos fuera: cualquier info de entradas nueva
         if not m["home"]:
@@ -394,7 +417,8 @@ def check(dry_run=False, now=None):
 
     sent_ok = True
     for msg in messages:
-        sent_ok &= send(msg, dry_run=dry_run)
+        text, button = (msg if isinstance(msg, tuple) else (msg, None))
+        sent_ok &= send(text, dry_run=dry_run, button=button)
         time.sleep(1)
 
     if sent_ok or dry_run:
@@ -411,6 +435,15 @@ def check(dry_run=False, now=None):
     if not dry_run:
         save_state(state)
     log(f"{len(messages)} aviso(s) {'impresos' if dry_run else 'enviados'}")
+    # Si una venta abre en los próximos minutos, espera y avisa en el segundo exacto de la apertura.
+    if soon and not dry_run and not first_run and fixed_now is None:
+        # Empieza ~3 s antes porque descargar las páginas del club tarda unos segundos.
+        opening = min(soon)
+        wait = (opening - datetime.now(timezone.utc)).total_seconds() - 3
+        if wait <= EXACT_WAIT_SECONDS + 5:
+            log(f"La venta abre en {int(wait) + 3} s: espero para avisar en el momento exacto")
+            time.sleep(max(wait, 0))
+            messages += check(dry_run=dry_run, now=max(opening, datetime.now(timezone.utc)))
     return messages
 
 

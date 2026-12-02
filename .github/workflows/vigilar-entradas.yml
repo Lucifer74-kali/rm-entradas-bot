@@ -1,12 +1,16 @@
 name: Vigilar entradas socios Real Madrid
 
+# Cada ejecución vigila durante ~9 minutos (una comprobación cada 2 min) y, al terminar,
+# lanza la siguiente. Así no depende del programador de GitHub, que a veces no arranca
+# o se retrasa mucho. La programación cada 10 min queda como respaldo por si la cadena se corta.
 on:
   schedule:
-    - cron: "*/10 * * * *"   # cada 10 minutos (GitHub puede retrasarlo unos minutos)
+    - cron: "*/10 * * * *"
   workflow_dispatch:          # botón "Run workflow" para lanzarlo a mano
 
 permissions:
   contents: write             # para guardar state.json en el repositorio
+  actions: write              # para lanzar la siguiente ejecución
 
 concurrency:
   group: vigilar-entradas
@@ -15,7 +19,7 @@ concurrency:
 jobs:
   vigilar:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -25,19 +29,33 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      - name: Comprobar entradas
+      - name: Comprobar entradas (cada 2 min durante ~9 min)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           REMINDER_MINUTES: "60"
-        run: python rm_entradas_bot.py
+        run: |
+          end=$((SECONDS + 500))
+          while true; do
+            python rm_entradas_bot.py || echo "La comprobación ha fallado; lo reintento en la siguiente vuelta"
+            [ $((SECONDS + 120)) -lt $end ] || break
+            sleep 120
+          done
 
       - name: Guardar estado
+        if: always()
         run: |
           if [ -n "$(git status --porcelain state.json)" ]; then
             git config user.name "rm-entradas-bot"
             git config user.email "rm-entradas-bot@users.noreply.github.com"
             git add state.json
             git commit -m "Actualizar estado"
-            git push
+            git pull --rebase -q || true
+            git push || true
           fi
+
+      - name: Lanzar la siguiente ejecución
+        if: success() || failure()   # si cancelas la ejecución a mano, la cadena se para
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run vigilar-entradas.yml --ref main --repo "$GITHUB_REPOSITORY"

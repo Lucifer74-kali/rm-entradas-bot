@@ -22,8 +22,9 @@ Uso:
 
 Configuración (fichero .env junto a este script; NO lo subas a GitHub):
   RM_EMAIL / RM_PASSWORD   opcional: para iniciar sesión solo si la sesión guardada caduca
-  RM_SOCIO / RM_SOCIO_PASSWORD  opcional: usuario (nº de socio) y contraseña del formulario
-                           «Acceder» de la preventa, si Chrome no los autorrellena
+  RM_SOCIO_1 / RM_SOCIO_PASSWORD_1 … RM_SOCIO_4 / RM_SOCIO_PASSWORD_4
+                           opcional: socios que se validan en la preventa («Acceder»; del 2º en
+                           adelante con «Añadir más Socios / Madridistas»). Máximo 4 por compra.
   MINUTOS_ANTES            minutos de antelación con los que abre el navegador (10)
   COLECTIVOS               clubMembersCollective (socios no abonados, por defecto),
                            varios separados por comas, o "todos"
@@ -292,51 +293,72 @@ def esperar_apertura(apertura):
         time.sleep(falta + 0.5)
 
 
-def acceder_y_continuar(page, minutos=90):
-    """Tras la cola: pulsa «Acceder» en el formulario de socio y luego «Continuar compra».
+def socios_env():
+    """Socios del fichero .env: RM_SOCIO_1 / RM_SOCIO_PASSWORD_1 … RM_SOCIO_4 (máx. 4 por compra).
+    También vale el formato antiguo RM_SOCIO / RM_SOCIO_PASSWORD para un solo socio."""
+    out = []
+    for i in range(1, 5):
+        num = os.environ.get(f"RM_SOCIO_{i}", "").strip()
+        if num:
+            out.append((num, os.environ.get(f"RM_SOCIO_PASSWORD_{i}", "")))
+    if not out and os.environ.get("RM_SOCIO", "").strip():
+        out.append((os.environ["RM_SOCIO"].strip(), os.environ.get("RM_SOCIO_PASSWORD", "") or PASSWORD))
+    return out
 
-    El usuario y la contraseña los pone Chrome (autorrelleno) o, si están vacíos, se rellenan con
-    RM_SOCIO / RM_SOCIO_PASSWORD del fichero .env. La verificación de Cloudflare NO se toca: se
-    espera a que se complete sola; si pide algo, la resuelves tú en la ventana.
+
+def acceder_y_continuar(page, minutos=90):
+    """Tras la cola: valida a los socios del .env en el formulario «Acceder» (el 1º directamente y
+    los demás con «Añadir más Socios / Madridistas») y luego pulsa «Continuar compra».
+
+    Si no hay socios en el .env, usa lo que autorrellene Chrome. La verificación de Cloudflare NO
+    se toca: se espera a que se complete sola; si pide algo, la resuelves tú en la ventana.
     """
-    socio = os.environ.get("RM_SOCIO", "").strip()
-    clave = os.environ.get("RM_SOCIO_PASSWORD", "") or PASSWORD
+    socios = socios_env()
     acceder = page.get_by_role("button", name=re.compile(r"^\s*acceder\s*$", re.I))
+    anadir = page.get_by_role("button", name=re.compile(r"a[ñn]adir m[aá]s socios", re.I))
     continuar = page.get_by_role("button", name=re.compile(r"continuar compra", re.I))
     fin = time.time() + minutos * 60
-    avisado_cola = rellenado = pulsado = False
+    validados = 0              # socios ya validados
+    rellenado_para = None      # índice del socio cuyo formulario ya está relleno
+    avisado_cola = False
     while time.time() < fin:
         try:
-            if continuar.count() and continuar.first.is_visible():
+            visible = lambda loc: loc.count() and loc.first.is_visible()  # noqa: E731
+            if visible(acceder):
+                i = validados
+                if socios and i < len(socios) and rellenado_para != i:
+                    num, clave = socios[i]
+                    usuario = page.get_by_label(re.compile(r"usuario", re.I)).first
+                    clave_in = page.locator(PASS_SEL).first
+                    if usuario.count():
+                        usuario.fill(num)
+                    if clave and clave_in.count():
+                        clave_in.fill(clave)
+                    rellenado_para = i
+                    log(f"Formulario rellenado para el socio {num}")
+                if acceder.first.is_enabled():
+                    log("Pulso «Acceder»")
+                    acceder.first.click()
+                    page.wait_for_timeout(2500)
+                    if not visible(acceder):
+                        validados += 1
+                        rellenado_para = None
+                        log(f"Socio validado ({validados}/{max(len(socios), 1)})")
+                    continue
+            elif visible(continuar):
+                if validados < len(socios) and visible(anadir):
+                    log("Pulso «Añadir más Socios / Madridistas»")
+                    anadir.first.click()
+                    page.wait_for_timeout(1500)
+                    continue
                 log("Pulso «Continuar compra»")
                 continuar.first.click()
                 page.wait_for_timeout(1500)
                 log("✅ Ya estás en la página para elegir asientos")
                 return True
-            if acceder.count() and acceder.first.is_visible():
-                if not rellenado:
-                    usuario = page.get_by_label(re.compile(r"usuario", re.I)).first
-                    clave_in = page.locator(PASS_SEL).first
-                    if socio and usuario.count() and not usuario.input_value():
-                        usuario.fill(socio)
-                    if clave and clave_in.count() and not clave_in.input_value():
-                        clave_in.fill(clave)
-                    rellenado = True
-                if acceder.first.is_enabled() and not pulsado:
-                    log("Pulso «Acceder»")
-                    acceder.first.click()
-                    pulsado = True
-                    page.wait_for_timeout(2500)
-                    continue
-                if pulsado:  # si no avanzó (p. ej. Cloudflare aún no listo), reintenta
-                    pulsado = False
             elif "queue" in page.url.lower() and not avisado_cola:
                 log("En la cola de espera… cuando sea tu turno pulsaré «Acceder».")
                 avisado_cola = True
-            elif page.locator("text=/Zonas|Precios|Fondo Norte|Lateral/i").first.count() \
-                    and "presale" in page.url:
-                log("✅ Ya estás en la página para elegir asientos")
-                return True
         except Exception:  # noqa: BLE001 - la página cambia mientras miramos
             pass
         page.wait_for_timeout(1000)

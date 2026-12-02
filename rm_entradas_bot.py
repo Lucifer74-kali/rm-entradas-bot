@@ -313,9 +313,25 @@ def chat_ids():
     return [c.strip() for c in os.environ.get("TELEGRAM_CHAT_ID", "").split(",") if c.strip()]
 
 
+AUTO_PREFIX = "auto|"  # callback de los botones «Compra automática»: auto|<slug del partido>
+
+
+def auto_button(match):
+    """Botón que pide al lanzador del PC que haga la compra automática de este partido
+    (cola, socios y asientos hasta la página de pago). Solo funciona con el lanzador abierto."""
+    data = AUTO_PREFIX + match["slug"]
+    return ("🤖 COMPRA AUTOMÁTICA (PC)", "cb:" + data) if len(data.encode()) <= 64 else None
+
+
+def _boton(t, u):
+    return {"text": t, "callback_data": u[3:]} if u.startswith("cb:") else {"text": t, "url": u}
+
+
 def send(text, dry_run=False, button=None):
-    """button = (texto, url) o lista de (texto, url): botones que abren la URL con un toque."""
+    """button = (texto, url) o lista de (texto, url): botones que abren la URL con un toque.
+    Si la url empieza por «cb:», el botón no abre nada: manda ese dato al lanzador del PC."""
     buttons = [button] if isinstance(button, tuple) else list(button or [])
+    buttons = [b for b in buttons if b]
     if dry_run:
         extra = "".join(f"\n[BOTÓN: {b[0]} -> {b[1]}]" for b in buttons)
         print("\n----- AVISO -----\n" + re.sub(r"<[^>]+>", "", text) + extra + "\n-----------------")
@@ -330,7 +346,7 @@ def send(text, dry_run=False, button=None):
         try:
             payload = {"chat_id": cid, "text": text, "parse_mode": "HTML", "disable_web_page_preview": True}
             if buttons:
-                payload["reply_markup"] = {"inline_keyboard": [[{"text": t, "url": u}] for t, u in buttons]}
+                payload["reply_markup"] = {"inline_keyboard": [[_boton(t, u)] for t, u in buttons]}
             r = requests.post(f"https://api.telegram.org/bot{token}/sendMessage", json=payload, timeout=30)
             if not r.ok:
                 ok = False
@@ -393,15 +409,19 @@ def check(dry_run=False, now=None):
         # Si el club no publica el número del evento, se usa la página del partido.
         direct = presale_url(m)
         link = direct or m["url"]
+        auto = auto_button(m)
         if direct:
-            buy_button = [("🎟️ PREVENTA SOCIOS (DIRECTO)", direct), ("📄 Página del partido", m["url"])]
+            buy_button = [auto, ("🎟️ PREVENTA SOCIOS (DIRECTO)", direct), ("📄 Página del partido", m["url"])]
             how = ("👉 Pulsa <b>PREVENTA SOCIOS</b>: entras directo en la cola. Cuando sea tu turno pulsa "
                    "<b>«Acceder»</b> (usuario y contraseña de socio) y luego <b>«Continuar compra»</b> para "
                    "elegir asientos y pagar. Si el enlace directo fallase, usa «Página del partido» → "
                    "«Preventa Socios». Si tienes el lanzador abierto en el PC, lo hace él solo.")
         else:
-            buy_button = ("🎟️ IR A PREVENTA SOCIOS", link)
-            how = ("👉 Pulsa el botón y, en la página del partido, pulsa <b>«Preventa Socios»</b> (con tu "
+            buy_button = [auto, ("🎟️ IR A PREVENTA SOCIOS", link)]
+            how = ("🤖 <b>COMPRA AUTOMÁTICA (PC)</b>: con el lanzador abierto en el PC, pulsa ese botón y "
+                   "él entra en la cola, valida a los socios, elige los asientos y se para en la página "
+                   "de pago. <b>Pagar lo haces tú.</b>\n\n"
+                   "A mano: pulsa el otro botón y, en la página del partido, pulsa <b>«Preventa Socios»</b> (con tu "
                    "sesión de realmadrid.com iniciada). Entrarás en la cola.\n"
                    "1️⃣ Cuando sea tu turno, socio 1: número y contraseña → <b>«Acceder»</b>.\n"
                    "2️⃣ <b>«Añadir más Socios»</b> → socio 2: número y contraseña → <b>«Añadir»</b> "
@@ -529,6 +549,25 @@ def build_status(matches, now, intro=""):
     return "\n".join(lines).strip()
 
 
+def sale_messages(matches, now):
+    """Un mensaje por partido con venta para socios abierta o por abrir, con los botones de
+    compra automática (PC) y de la página del partido."""
+    out = []
+    for m in matches:
+        sales = [s for s in socio_sales(m) if s["end"] is None or now < s["end"]]
+        if not sales:
+            continue
+        abierta = any(s["start"] <= now for s in sales)
+        lines = [("🟢 <b>Venta para socios ABIERTA</b>" if abierta else "🎟️ <b>Próxima venta para socios</b>"),
+                 "", match_header(m), ""] + [sale_line(s) for s in sales]
+        lines += ["", "🤖 Pulsa <b>COMPRA AUTOMÁTICA (PC)</b> con el lanzador abierto en el PC: entra en la "
+                  "cola, valida a los socios, elige asientos y se para en la página de pago. "
+                  "<b>Pagar lo haces tú.</b>" + ("" if abierta else " Si la venta aún no ha abierto, "
+                  "espera y abre Chrome unos minutos antes.")]
+        out.append(("\n".join(lines), [auto_button(m), ("📄 Página del partido", m["url"])]))
+    return out
+
+
 # --------------------------------------------------------------------------- CLI
 
 def get_chat_id():
@@ -564,7 +603,11 @@ def main():
         sys.exit(0 if ok else 1)
     if a.status:
         now = datetime.now(timezone.utc)
-        ok = send(build_status(get_matches(), now), dry_run=a.dry_run)
+        matches = get_matches()
+        ok = send(build_status(matches, now), dry_run=a.dry_run)
+        for text, buttons in sale_messages(matches, now):
+            time.sleep(1)
+            ok &= send(text, dry_run=a.dry_run, button=buttons)
         sys.exit(0 if ok else 1)
 
     if a.loop:

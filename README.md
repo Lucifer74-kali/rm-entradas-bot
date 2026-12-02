@@ -60,7 +60,16 @@ Los avisos del bot llevan a la **página del partido**, donde pulsas **«Prevent
 1. 10 minutos antes (`MINUTOS_ANTES`) abre Chrome con tu sesión de socio iniciada.
 2. A la hora exacta de apertura pulsa «Preventa Socios» en la página del partido y entra en la cola.
 3. Cuando es tu turno valida a los socios del `.env` («Acceder» y, para cada socio extra, «Añadir más Socios / Madridistas») y luego pulsa «Continuar compra». La verificación de Cloudflare no la toca: espera a que se complete sola.
-4. Te deja la ventana delante en la página de asientos (y te avisa por Telegram si lo configuras). Elegir asientos y pagar lo haces tú.
+4. Elige los asientos solo: pulsa la selección automática / mejor disponible (o tu `ZONA_PREFERIDA`), pone tantas entradas como socios y avanza hasta la **página de pago**, donde se para. **El pago lo haces tú**: nunca pulsa «Pagar» ni acepta condiciones. Si no encuentra cómo elegir asientos solo, te avisa y los eliges tú. Para desactivarlo: `AUTO_ASIENTOS=0`.
+5. **Graba todo el proceso** en vídeo (carpeta `grabaciones`) y te lo manda por Telegram, junto con capturas de cada paso. La grabación se corta sola al llegar a la página de pago, así lo que escribas allí (tarjeta) nunca se graba. La espera en la cola sale a cámara rápida. Para desactivarlo: `GRABAR=0`.
+
+### Botón «🤖 COMPRA AUTOMÁTICA (PC)» en Telegram
+
+Los avisos de venta para socios llevan el botón **«🤖 COMPRA AUTOMÁTICA (PC)»**. Con el lanzador abierto en el PC, al pulsarlo el lanzador abre la preventa de ese partido y hace todo el proceso de arriba hasta la página de pago (si la venta aún no ha abierto, espera y abre Chrome `MINUTOS_ANTES` minutos antes). También vale mandarle al bot el enlace de la página del partido, o reenviarle uno de sus avisos. Los botones pulsados mientras el lanzador estaba cerrado se ignoran.
+
+Para que el bot te vuelva a mandar las ventas abiertas o próximas con ese botón: pestaña **Actions → Enviar resumen de ventas a Telegram → Run workflow**.
+
+Desde el PC también puedes lanzarlo con `python lanzador_preventa.py --enlace <enlace del partido>`.
 
 **Instalación rápida (Windows):** descarga [`instalar.bat`](https://github.com/Lucifer74-kali/rm-entradas-bot/raw/main/instalar.bat) y ábrelo con doble clic. Instala Python si falta, descarga el bot en `C:\Users\<tú>\rm-entradas-bot`, instala todo, crea el acceso directo «Lanzador Preventa RM» en el escritorio y abre Chrome para que inicies sesión.
 
@@ -86,7 +95,7 @@ Con `--login` se abre un Chrome propio del lanzador: inicia sesión con tu cuent
 ## Comandos útiles
 
 - `--test`: manda un mensaje de prueba.
-- `--status`: manda un resumen de los próximos partidos y sus fechas de venta para socios.
+- `--status`: manda un resumen de los próximos partidos y, por cada venta para socios abierta o próxima, un mensaje con el botón «COMPRA AUTOMÁTICA (PC)».
 - `--dry-run`: muestra los avisos en pantalla sin enviarlos.
 - `--get-chat-id`: muestra tu chat_id (escríbele antes al bot).
 

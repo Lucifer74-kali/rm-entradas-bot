@@ -11,13 +11,20 @@ Qué hace:
      (la cola de Queue-it que lleva a …/realmadrid_liga_socios/select/<evento>) y entra en
      la cola. Si no conoce el número del evento, pulsa «Preventa Socios» en la página del partido.
   4. Cuando es tu turno pulsa «Acceder» (usuario y contraseña de socio) y «Continuar compra».
-  5. Te deja la ventana delante en la página de asientos. Elegir asientos y pagar lo haces tú.
+  5. Elige los asientos solo (selección automática / mejor disponible, tantas entradas como
+     socios) y avanza hasta la página de pago. Ahí se para: EL PAGO LO HACES TÚ.
+  6. Graba todo el proceso en vídeo y te lo manda por Telegram, con capturas de cada paso.
+     La grabación se corta sola al llegar al pago, así tus datos de tarjeta nunca se graban.
+
+Mientras vigila, si le mandas al bot de Telegram el enlace de un partido (o reenvías uno de
+sus avisos), abre la preventa de ese partido y hace todo lo anterior.
 
 Uso:
   python lanzador_preventa.py --login               # 1ª vez: inicia sesión y queda guardada
   python lanzador_preventa.py                       # vigila y lo abre solo (déjalo abierto)
   python lanzador_preventa.py --partido osasuna     # vigila solo ese partido
   python lanzador_preventa.py --ahora osasuna       # abre la preventa de ese partido ya
+  python lanzador_preventa.py --enlace URL          # abre la preventa del partido de ese enlace
   python lanzador_preventa.py --lista               # muestra las próximas ventas para socios
 
 Configuración (fichero .env junto a este script; NO lo subas a GitHub):
@@ -29,13 +36,20 @@ Configuración (fichero .env junto a este script; NO lo subas a GitHub):
   COLECTIVOS               clubMembersCollective (socios no abonados, por defecto),
                            varios separados por comas, o "todos"
   RM_PERFIL                carpeta del perfil de Chrome del lanzador (./perfil-chrome)
-  TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID   opcional: te avisa por Telegram de lo que hace
+  TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID   opcional: te avisa por Telegram de lo que hace,
+                           te manda capturas y el vídeo, y recibe los enlaces que le mandes
+  AUTO_ASIENTOS            1 = elige asientos solo y llega al pago (por defecto); 0 = los eliges tú
+  ZONA_PREFERIDA           opcional: texto de la zona que prefieres (p. ej. "Fondo Sur")
+  GRABAR                   1 = graba el proceso en vídeo (por defecto); 0 = no graba
 """
 
 import argparse
+import base64
 import json
 import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
@@ -58,6 +72,8 @@ def load_env(path):
 
 load_env(SCRIPT_DIR / ".env")
 
+import requests  # noqa: E402
+
 import rm_entradas_bot as bot  # noqa: E402  (reutiliza el scraping del bot)
 
 try:
@@ -74,6 +90,28 @@ COLECTIVOS = os.environ.get("COLECTIVOS", "clubMembersCollective").strip()
 EMAIL = os.environ.get("RM_EMAIL", "").strip()
 PASSWORD = os.environ.get("RM_PASSWORD", "")
 MINUTOS_TRAS_APERTURA = 15  # cuánto sigue intentando pulsar el botón tras la hora de apertura
+AUTO_ASIENTOS = os.environ.get("AUTO_ASIENTOS", "1").strip() != "0"
+ZONA = os.environ.get("ZONA_PREFERIDA", "").strip()
+GRABAR = os.environ.get("GRABAR", "1").strip() != "0"
+ESCUCHAR = os.environ.get("ESCUCHAR_TELEGRAM", "1").strip() != "0"
+GRABACIONES_DIR = Path(os.environ.get("RM_GRABACIONES", SCRIPT_DIR / "grabaciones"))
+TG_MAX_BYTES = 49 * 1024 * 1024  # los bots de Telegram no pueden enviar archivos de más de 50 MB
+
+# Elección automática de asientos
+AUTO_RE = re.compile(r"mejor(es)? (sitio|ubicaci[oó]n|disponible|asiento|localidad)|"
+                     r"(selecci[oó]n|asignaci[oó]n|elecci[oó]n) autom[aá]tica|best available", re.I)
+SIGUIENTE_RE = re.compile(r"^\s*(a[ñn]adir( al carrito| entradas)?|reservar|continuar|siguiente|"
+                          r"confirmar (selecci[oó]n|asientos|entradas|localidades)|buscar( entradas)?|"
+                          r"ir al carrito|tramitar( pedido)?)\s*$", re.I)
+# Nunca se pulsa nada que pague o cierre la compra: eso lo haces tú.
+PROHIBIDO_RE = re.compile(r"pagar|pago|comprar ahora|finalizar|confirmar (y pagar|compra|pedido)|"
+                          r"realizar", re.I)
+MAS_RE = re.compile(r"^\s*\+\s*$|a[ñn]adir entrada|aumentar|increase|m[aá]s entradas", re.I)
+# Página de pago: aquí se para todo (y se corta la grabación)
+PAGO_URL_RE = re.compile(r"payment|/pago|/pay\b|checkout|redsys|sermepa|adyen|stripe|paypal", re.I)
+PAGO_TXT_RE = re.compile(r"n[úu]mero de (la )?tarjeta|card ?number|m[ée]todo de pago|datos de pago|"
+                         r"\bCVV\b|\bCVC\b", re.I)
+ENLACE_RE = re.compile(r"https?://(?:[\w-]+\.)*(?:realmadrid\.com|queue-it\.net)/[^\s<>\"']*", re.I)
 
 HOME_URL = bot.BASE + "/es-ES"
 PREVENTA_RE = re.compile(r"preventa\s+socios", re.I)
@@ -92,6 +130,129 @@ log = bot.log
 def notificar(texto):
     if os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID"):
         bot.send("🖥️ <b>Lanzador PC</b>\n" + texto)
+
+
+def telegram_activo():
+    return bool(os.environ.get("TELEGRAM_BOT_TOKEN") and bot.chat_ids())
+
+
+def tg(metodo, data=None, files=None, timeout=60):
+    """Llama a la API de Telegram. Devuelve el campo «result» o None si falla."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    if not token:
+        return None
+    try:
+        r = requests.post(f"https://api.telegram.org/bot{token}/{metodo}", data=data, files=files,
+                          timeout=timeout)
+        j = r.json()
+    except Exception as e:  # noqa: BLE001
+        log(f"Telegram ({metodo}): {e.__class__.__name__}")
+        return None
+    if not j.get("ok"):
+        log(f"Telegram ({metodo}): {j.get('description')}")
+        return None
+    return j.get("result")
+
+
+def enviar_archivo(metodo, campo, nombre, datos, texto="", extra=None):
+    """Manda una foto o un vídeo a cada chat de TELEGRAM_CHAT_ID."""
+    if not telegram_activo():
+        return
+    for cid in bot.chat_ids():
+        data = {"chat_id": cid, "caption": texto[:1000], "parse_mode": "HTML", **(extra or {})}
+        tg(metodo, data=data, files={campo: (nombre, datos)}, timeout=180)
+
+
+def foto(page, texto):
+    """Captura de la ventana: se guarda en la carpeta de grabaciones y se manda por Telegram."""
+    log("📸 " + re.sub(r"<[^>]+>", "", texto))
+    try:
+        png = page.screenshot(timeout=10000)
+    except Exception as e:  # noqa: BLE001
+        log(f"No he podido hacer la captura ({e.__class__.__name__})")
+        return
+    if GRABAR:
+        try:
+            d = GRABACIONES_DIR / "capturas"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / f"{datetime.now():%Y%m%d-%H%M%S}.png").write_bytes(png)
+        except OSError:
+            pass
+    enviar_archivo("sendPhoto", "photo", "captura.png", png, "🖥️ " + texto)
+
+
+def enlaces_de_mensaje(msg):
+    """Enlaces de realmadrid.com / Queue-it de un mensaje: en el texto, en enlaces con texto
+    y en los botones (así vale reenviar al bot uno de sus propios avisos)."""
+    texto = (msg.get("text") or "") + "\n" + (msg.get("caption") or "")
+    urls = ENLACE_RE.findall(texto)
+    for e in (msg.get("entities") or []) + (msg.get("caption_entities") or []):
+        if e.get("type") == "text_link":
+            urls.append(e.get("url") or "")
+    for fila in ((msg.get("reply_markup") or {}).get("inline_keyboard") or []):
+        for b in fila:
+            urls.append(b.get("url") or "")
+    return [u.rstrip(").,;") for u in urls if u and ENLACE_RE.fullmatch(u.rstrip(").,;"))]
+
+
+class Escucha:
+    """Recibe los enlaces que le mandes al bot de Telegram mientras el lanzador espera."""
+
+    def __init__(self):
+        self.activa = ESCUCHAR and telegram_activo()
+        self.offset = None
+        self.inicio = time.time()
+        if self.activa:
+            # Descarta lo que se pulsó o mandó mientras el lanzador estaba cerrado: no se compra
+            # nada por un botón viejo.
+            viejos = tg("getUpdates", data={"timeout": 0, "allowed_updates": json.dumps(["message", "callback_query"])})
+            if viejos:
+                self.offset = viejos[-1]["update_id"] + 1
+
+    def _boton(self, cq):
+        """Botón «Compra automática (PC)» de un aviso -> enlace del partido."""
+        data = cq.get("data") or ""
+        if str(((cq.get("message") or {}).get("chat") or {}).get("id")) not in bot.chat_ids():
+            return None
+        if not data.startswith(bot.AUTO_PREFIX):
+            return None
+        tg("answerCallbackQuery", data={"callback_query_id": cq["id"],
+                                        "text": "🤖 Recibido: abro la compra automática en el PC"})
+        return bot.MATCH_TICKETS_URL.format(slug=data[len(bot.AUTO_PREFIX):])
+
+    def esperar(self, segundos):
+        """Espera `segundos`. Si mientras tanto le mandas un enlace al bot, lo devuelve enseguida."""
+        fin = time.time() + segundos
+        while True:
+            falta = fin - time.time()
+            if falta <= 0:
+                return None
+            if not self.activa:
+                time.sleep(falta)
+                return None
+            res = tg("getUpdates", data={"timeout": int(min(25, max(1, falta))), "offset": self.offset,
+                                         "allowed_updates": json.dumps(["message", "callback_query"])},
+                     timeout=40)
+            if res is None:
+                time.sleep(min(10, max(0, fin - time.time())))
+                continue
+            for u in res:
+                self.offset = u["update_id"] + 1
+                if u.get("callback_query"):
+                    url = self._boton(u["callback_query"])
+                    if url:
+                        log(f"🤖 Botón «Compra automática» pulsado en Telegram: {url}")
+                        return url
+                    continue
+                msg = u.get("message") or {}
+                if str((msg.get("chat") or {}).get("id")) not in bot.chat_ids():
+                    continue  # solo hace caso a tus chats
+                if msg.get("date", 0) < self.inicio - 60:
+                    continue  # mensajes viejos de antes de arrancar el lanzador
+                urls = enlaces_de_mensaje(msg)
+                if urls:
+                    log(f"🔗 Enlace recibido por Telegram: {urls[0]}")
+                    return urls[0]
 
 
 def load_state():
@@ -438,10 +599,267 @@ def acceder_y_continuar(page, minutos=90):
     return False
 
 
-def esperar_cierre(ctx):
+def en_pago(page):
+    """¿Está la pestaña en la página de pago (o en la pasarela del banco)?"""
+    try:
+        urls = [page.url] + [f.url for f in page.frames]
+        if any(PAGO_URL_RE.search(u or "") for u in urls):
+            return True
+        return bool(PAGO_TXT_RE.search(page.locator("body").inner_text(timeout=1000)))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def buscar_ffmpeg():
+    try:
+        import imageio_ffmpeg  # se instala con requirements-lanzador.txt (trae ffmpeg dentro)
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:  # noqa: BLE001
+        return shutil.which("ffmpeg")
+
+
+class Grabadora:
+    """Graba en vídeo lo que pasa en la ventana del lanzador (fotogramas de Chrome).
+
+    Se para SOLA en cuanto aparece la página de pago: lo que escribas allí (tarjeta, CVV)
+    nunca queda grabado ni se envía. La espera en la cola de Queue-it se guarda a cámara rápida
+    (un fotograma cada 20 s) para que el vídeo no dure lo mismo que la cola.
+    """
+
+    def __init__(self, ctx, nombre):
+        self.ctx = ctx
+        self.nombre = nombre
+        carpeta = re.sub(r"[^a-z0-9]+", "-", nombre.lower()).strip("-")[:40] or "preventa"
+        self.dir = GRABACIONES_DIR / f"{datetime.now():%Y%m%d-%H%M%S}-{carpeta}"
+        self.fotogramas = self.dir / "fotogramas"
+        self.fotogramas.mkdir(parents=True, exist_ok=True)
+        self.frames = []          # [(ruta, instante)]
+        self.pendiente = None     # último fotograma descartado (para no perder el estado final)
+        self.ultimo = 0.0
+        self.cdp = None
+        self.page = None
+        self.activa = True
+
+    # -- captura
+    def seguir(self, page):
+        """Graba esta pestaña (deja de grabar la anterior)."""
+        if not self.activa or page is self.page:
+            return
+        self._soltar()
+        try:
+            self.cdp = self.ctx.new_cdp_session(page)
+            self.cdp.on("Page.screencastFrame", self._frame)
+            self.cdp.send("Page.startScreencast",
+                          {"format": "jpeg", "quality": 70, "maxWidth": 1280, "maxHeight": 720})
+            self.page = page
+            log("🎬 Grabando la ventana")
+        except Exception as e:  # noqa: BLE001
+            self.cdp = None
+            log(f"No puedo grabar esta pestaña ({e.__class__.__name__})")
+
+    def _soltar(self):
+        cdp, self.cdp, self.page = self.cdp, None, None
+        if cdp:
+            for metodo in ("stop", "detach"):
+                try:
+                    cdp.send("Page.stopScreencast") if metodo == "stop" else cdp.detach()
+                except Exception:  # noqa: BLE001
+                    pass
+
+    def _guardar(self, datos, instante):
+        ruta = self.fotogramas / f"f{len(self.frames):06d}.jpg"
+        ruta.write_bytes(datos)
+        self.frames.append((ruta, instante))
+
+    def _frame(self, ev):
+        cdp = self.cdp
+        try:
+            if cdp:
+                cdp.send("Page.screencastFrameAck", {"sessionId": ev["sessionId"]})
+        except Exception:  # noqa: BLE001
+            pass
+        if not self.activa:
+            return
+        ahora = time.time()
+        datos = base64.b64decode(ev["data"])
+        try:
+            en_cola = "queue-it" in (self.page.url if self.page else "")
+        except Exception:  # noqa: BLE001
+            en_cola = False
+        if ahora - self.ultimo < (20 if en_cola else 0.3):
+            self.pendiente = (datos, ahora)
+            return
+        if self.pendiente and self.pendiente[1] > self.ultimo:
+            self._guardar(*self.pendiente)
+        self.pendiente = None
+        self.ultimo = ahora
+        self._guardar(datos, ahora)
+
+    # -- final
+    def parar(self, motivo):
+        """Deja de grabar, monta el vídeo y lo manda por Telegram."""
+        if not self.activa:
+            return
+        self.activa = False
+        self._soltar()
+        if self.pendiente and self.pendiente[1] > self.ultimo:
+            self._guardar(*self.pendiente)
+        log(f"🎬 Grabación terminada ({motivo}). Montando el vídeo…")
+        video = self._montar()
+        if not video:
+            return
+        tam = video.stat().st_size
+        log(f"🎬 Vídeo guardado en {video} ({tam / 1e6:.1f} MB)")
+        texto = (f"🎬 Grabación de la preventa de <b>{bot.esc(self.nombre)}</b> ({bot.esc(motivo)}). "
+                 "La espera en la cola va a cámara rápida.")
+        if tam <= TG_MAX_BYTES:
+            enviar_archivo("sendVideo", "video", video.name, video.read_bytes(), texto,
+                           {"supports_streaming": "true"})
+        else:
+            notificar(texto + f"\nPesa {tam / 1e6:.0f} MB (Telegram admite 50): está en tu PC, en {bot.esc(str(video))}")
+
+    def _montar(self):
+        if len(self.frames) < 2:
+            log("No hay imágenes suficientes para montar un vídeo")
+            return None
+        ffmpeg = buscar_ffmpeg()
+        if not ffmpeg:
+            log(f"Falta ffmpeg para montar el vídeo (pip install imageio-ffmpeg). Imágenes en {self.fotogramas}")
+            return None
+        lista = self.dir / "fotogramas.txt"
+        lineas = []
+        for i, (ruta, t) in enumerate(self.frames):
+            sig = self.frames[i + 1][1] if i + 1 < len(self.frames) else t + 2
+            dur = min(max(sig - t, 0.1), 1.5)  # las esperas largas se recortan a 1,5 s
+            lineas += [f"file '{ruta.resolve().as_posix()}'", f"duration {dur:.3f}"]
+        lineas.append(f"file '{self.frames[-1][0].resolve().as_posix()}'")
+        lista.write_text("\n".join(lineas) + "\n", encoding="utf-8")
+        salida = self.dir / f"{self.dir.name}.mp4"
+        cmd = [ffmpeg, "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", str(lista),
+               "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,"
+                      "pad=1280:720:(ow-iw)/2:(oh-ih)/2,format=yuv420p",
+               "-r", "10", "-c:v", "libx264", "-preset", "veryfast", "-crf", "28",
+               "-movflags", "+faststart", str(salida)]
+        try:
+            subprocess.run(cmd, check=True, timeout=600, capture_output=True)
+        except (subprocess.SubprocessError, OSError) as e:
+            err = getattr(e, "stderr", b"") or b""
+            log(f"No he podido montar el vídeo: {err.decode(errors='ignore')[-300:] or e}")
+            return None
+        shutil.rmtree(self.fotogramas, ignore_errors=True)
+        lista.unlink(missing_ok=True)
+        return salida
+
+
+def pulsar(page, regex, roles=("button", "link")):
+    """Pulsa el primer botón/enlace visible cuyo nombre encaje con regex y que NO sea de pago.
+    Devuelve el texto pulsado o None."""
+    for role in roles:
+        loc = page.get_by_role(role, name=regex)
+        try:
+            for i in range(min(loc.count(), 6)):
+                el = loc.nth(i)
+                if not (el.is_visible() and el.is_enabled()):
+                    continue
+                nombre = " ".join(((el.inner_text(timeout=500) or "") + " " +
+                                   (el.get_attribute("aria-label") or "")).split())
+                if PROHIBIDO_RE.search(nombre):
+                    continue
+                el.click(timeout=3000)
+                return nombre or regex.pattern
+        except Exception:  # noqa: BLE001
+            continue
+    return None
+
+
+def poner_cantidad(page, n, con_mas=True):
+    """Pone n entradas: desplegable, casilla numérica o botón «+». Con «+» se pulsa n veces:
+    la web no deja pasar del número de socios validados, así que nunca se piden de más."""
+    try:
+        sels = page.locator("select")
+        for i in range(min(sels.count(), 8)):
+            s = sels.nth(i)
+            if not s.is_visible():
+                continue
+            ops = [o.strip() for o in s.locator("option").all_inner_texts()]
+            if str(n) in ops and sum(o.isdigit() for o in ops) >= len(ops) - 1:
+                s.select_option(label=str(n))
+                log(f"Cantidad: {n} entrada(s)")
+                return True
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        sp = page.get_by_role("spinbutton")
+        if sp.count() and sp.first.is_visible() and sp.first.is_editable():
+            sp.first.fill(str(n))
+            log(f"Cantidad: {n} entrada(s)")
+            return True
+    except Exception:  # noqa: BLE001
+        pass
+    if con_mas:
+        mas = page.get_by_role("button", name=MAS_RE)
+        try:
+            if mas.count() and mas.first.is_visible():
+                for _ in range(n):
+                    mas.first.click(timeout=2000)
+                    page.wait_for_timeout(250)
+                log(f"Cantidad: {n} entrada(s) (botón «+»)")
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+    return False
+
+
+def elegir_asientos(page, n, grab=None, max_s=90):
+    """Elige n asientos solo y avanza hasta la página de pago, donde se para.
+    Devuelve True si ha llegado al pago. Nunca pulsa «Pagar» ni acepta condiciones."""
+    log(f"Elijo {n} asiento(s) automáticamente…")
+    fin = time.time() + max_s
+    if ZONA:
+        try:
+            z = page.get_by_text(re.compile(re.escape(ZONA), re.I)).first
+            if z.count() and z.is_visible():
+                z.click(timeout=3000)
+                log(f"Zona preferida: «{ZONA}»")
+                page.wait_for_timeout(1500)
+        except Exception:  # noqa: BLE001
+            log(f"No encuentro la zona «{ZONA}»; sigo con la selección automática")
+    auto = pulsar(page, AUTO_RE, roles=("button", "link", "tab", "radio"))
+    if auto:
+        log(f"Pulso «{auto}»")
+        page.wait_for_timeout(1500)
+    cantidad = poner_cantidad(page, n)
+    pasos = 0
+    while time.time() < fin and pasos < 8:
+        if en_pago(page):
+            if grab:
+                grab.parar("se ha parado al llegar al pago")
+            foto(page, "✅ Asientos reservados. Estás en la <b>página de pago: paga tú</b>.")
+            return True
+        if not cantidad:  # el selector de cantidad puede salir en el paso siguiente
+            cantidad = poner_cantidad(page, n)
+        nombre = pulsar(page, SIGUIENTE_RE)
+        if nombre:
+            pasos += 1
+            log(f"Pulso «{nombre}»")
+            url0 = page.url
+            limite = time.time() + 5
+            while time.time() < limite and page.url == url0 and not en_pago(page):
+                page.wait_for_timeout(250)
+            page.wait_for_timeout(800)
+        else:
+            page.wait_for_timeout(500)
+    log("No he conseguido elegir los asientos solo: termina tú en la ventana")
+    foto(page, "⚠️ No he podido elegir asientos automáticamente. <b>Elígelos tú</b> en la ventana.")
+    return False
+
+
+def esperar_cierre(ctx, grab=None):
     log("Deja la ventana abierta y termina la compra. Cuando cierres Chrome, el lanzador sigue vigilando.")
     try:
         while ctx.pages:
+            if grab and grab.activa and any(en_pago(pg) for pg in ctx.pages):
+                grab.parar("se ha parado al llegar al pago")
             ctx.pages[0].wait_for_timeout(1000)
     except Exception:  # noqa: BLE001
         pass
@@ -450,33 +868,52 @@ def esperar_cierre(ctx):
 def preventa(slug, apertura=None, nombre=None, directo=None):
     """directo = enlace a la cola de la preventa (Queue-it -> …/select/<evento>). Si existe se abre tal cual a la hora de apertura;
     si no, se pulsa «Preventa Socios» en la página del partido (método antiguo)."""
-    url = bot.MATCH_TICKETS_URL.format(slug=slug)
-    nombre = nombre or slug
+    url = bot.MATCH_TICKETS_URL.format(slug=slug) if slug else HOME_URL
+    nombre = nombre or slug or "el partido"
     with sync_playwright() as p:
         ctx = abrir_navegador(p)
         page = ctx.pages[0] if ctx.pages else ctx.new_page()
         page.bring_to_front()
-        ir(page, url)
-        aceptar_cookies(page)
-        asegurar_sesion(page, url)
-        destino = None
-        if directo:
-            esperar_apertura(apertura)
-            log(f"Abro la preventa directa: {directo}")
-            ir(page, directo)
-            destino = page
-        else:
-            destino = esperar_y_pulsar(ctx, page, url, apertura)
-        if destino:
-            destino.bring_to_front()
-            log(f"✅ Dentro de la preventa / cola: {destino.url}")
-            listo = acceder_y_continuar(destino)
-            notificar(f"✅ Ya estás en {'la página de asientos' if listo else 'la preventa'} de "
-                      f"<b>{bot.esc(nombre)}</b>. Ve al PC, elige asientos y paga.")
-        else:
-            log("No ha aparecido el botón «Preventa Socios». Revisa la página en la ventana abierta.")
-            notificar(f"⚠️ No he podido entrar en la preventa de {bot.esc(nombre)}. Mira la ventana del PC.")
-        esperar_cierre(ctx)
+        grab = Grabadora(ctx, nombre) if GRABAR else None
+        try:
+            if grab:
+                grab.seguir(page)
+            ir(page, url)
+            aceptar_cookies(page)
+            asegurar_sesion(page, url)
+            destino = None
+            if directo:
+                esperar_apertura(apertura)
+                log(f"Abro la preventa directa: {directo}")
+                ir(page, directo)
+                destino = page
+            else:
+                destino = esperar_y_pulsar(ctx, page, url, apertura)
+            if destino:
+                destino.bring_to_front()
+                if grab:
+                    grab.seguir(destino)
+                log(f"✅ Dentro de la preventa / cola: {destino.url}")
+                foto(destino, f"Dentro de la preventa / cola de <b>{bot.esc(nombre)}</b>")
+                listo = acceder_y_continuar(destino)
+                pago = False
+                if listo:
+                    foto(destino, "Socios validados: página de asientos")
+                    if AUTO_ASIENTOS:
+                        pago = elegir_asientos(destino, max(len(socios_env()), 1), grab)
+                if pago:
+                    notificar(f"✅ Asientos reservados para <b>{bot.esc(nombre)}</b>. "
+                              "<b>Ve al PC y paga</b> antes de que caduque la reserva.")
+                else:
+                    notificar(f"✅ Ya estás en {'la página de asientos' if listo else 'la preventa'} de "
+                              f"<b>{bot.esc(nombre)}</b>. Ve al PC, elige asientos y paga.")
+            else:
+                log("No ha aparecido el botón «Preventa Socios». Revisa la página en la ventana abierta.")
+                notificar(f"⚠️ No he podido entrar en la preventa de {bot.esc(nombre)}. Mira la ventana del PC.")
+            esperar_cierre(ctx, grab)
+        finally:
+            if grab and grab.activa:
+                grab.parar("ventana cerrada antes de llegar al pago")
 
 
 def solo_login():
@@ -501,15 +938,88 @@ def solo_login():
 
 # --------------------------------------------------------------------------- modos
 
+def analizar_enlace(url):
+    """Enlace -> (slug del partido, enlace directo a la preventa). Vale la página del partido
+    de realmadrid.com o un enlace de tickets.realmadrid.com / Queue-it."""
+    m = re.search(r"realmadrid\.com/.*?/?([a-z0-9-]+-\d{2}-\d{2}-\d{4})(?:[/?#]|$)", url, re.I)
+    if m and "tickets.realmadrid.com" not in url.lower():
+        return m.group(1).lower(), None
+    if re.search(r"tickets\.realmadrid\.com|queue-it\.net", url, re.I):
+        return None, url
+    return None, None
+
+
+def marcar_abierta(m, s, st):
+    state = load_state()
+    clave = f"{m['slug']}|{s['key']}|{st.isoformat()}"
+    if clave not in state["abiertas"]:
+        state["abiertas"] = (state["abiertas"] + [clave])[-200:]
+        save_state(state)
+
+
+def lanzar_enlace(url, escucha=None):
+    """Abre la preventa del partido de un enlace (el que le mandas al bot o --enlace) y hace
+    todo el proceso hasta el pago. Si la venta aún no ha abierto, espera hasta MINUTOS_ANTES."""
+    slug, directo = analizar_enlace(url)
+    if not slug and not directo:
+        log(f"No reconozco el enlace: {url}")
+        notificar("⚠️ Ese enlace no es de un partido de realmadrid.com. Mándame el de la página "
+                  "de entradas del partido (o reenvíame mi aviso).")
+        return
+    apertura, nombre, venta = None, None, None
+    if slug:
+        try:
+            ventas = ventas_socios(slug)
+        except Exception as e:  # noqa: BLE001
+            log("No he podido leer las ventas de realmadrid.com:", e)
+            ventas = []
+        if ventas:
+            apertura, m, s = ventas[0]
+            nombre, venta = m["name"], (m, s, apertura)
+    now = datetime.now(timezone.utc)
+    if apertura and apertura <= now:
+        apertura = None  # ya está abierta: entra ya
+    if apertura:
+        lanzar = apertura - timedelta(minutes=MINUTOS_ANTES)
+        notificar(f"🔗 Enlace recibido: <b>{bot.esc(nombre or slug)}</b>. La venta abre el "
+                  f"{bot.esc(bot.fmt_dt(apertura))}; abriré Chrome {MINUTOS_ANTES} min antes y lo haré todo "
+                  "hasta el pago.")
+        while datetime.now(timezone.utc) < lanzar:
+            falta = (lanzar - datetime.now(timezone.utc)).total_seconds()
+            otro = escucha.esperar(min(falta, 600)) if escucha else time.sleep(min(falta, 600))
+            if otro and otro != url:
+                log("Ha llegado otro enlace mientras esperaba: me quedo con el nuevo")
+                return lanzar_enlace(otro, escucha)
+    else:
+        notificar(f"🔗 Enlace recibido: abro ya la preventa de <b>{bot.esc(nombre or slug or 'el partido')}</b> "
+                  "en el PC.")
+    if venta:
+        marcar_abierta(*venta)  # para que la vigilancia normal no la vuelva a abrir
+    try:
+        preventa(slug, apertura, nombre, directo)
+    except Exception as e:  # noqa: BLE001
+        log("Error en el navegador:", e)
+        notificar(f"⚠️ Error en el navegador: {bot.esc(str(e)[:200])}")
+
+
 def vigilar(filtro=None):
     log(f"Vigilando ventas para socios ({COLECTIVOS}). Abriré Chrome {MINUTOS_ANTES} min antes de cada apertura.")
+    escucha = Escucha()
+    if escucha.activa:
+        log("📨 También puedes mandarle al bot de Telegram el enlace de un partido y lo abro en el momento.")
+
+    def esperar(segundos):
+        enlace = escucha.esperar(segundos)
+        if enlace:
+            lanzar_enlace(enlace, escucha)
+
     while True:
         state = load_state()
         try:
             ventas = ventas_socios(filtro)
         except Exception as e:  # noqa: BLE001
             log("No he podido leer realmadrid.com:", e)
-            time.sleep(300)
+            esperar(300)
             continue
         now = datetime.now(timezone.utc)
         pendientes = [(st, m, s) for st, m, s in ventas
@@ -517,7 +1027,7 @@ def vigilar(filtro=None):
                       and f"{m['slug']}|{s['key']}|{st.isoformat()}" not in state["abiertas"]]
         if not pendientes:
             log("Ninguna venta para socios a la vista. Vuelvo a mirar en 10 min.")
-            time.sleep(600)
+            esperar(600)
             continue
         st, m, s = pendientes[0]
         lanzar = st - timedelta(minutes=MINUTOS_ANTES)
@@ -525,10 +1035,9 @@ def vigilar(filtro=None):
         if falta > 0:
             log(f"Próxima: {m['name']} · {s['label']} abre el {bot.fmt_dt(st)}. "
                 f"Abriré Chrome el {bot.fmt_dt(lanzar)}.")
-            time.sleep(min(falta, 600))  # re-consulta como mucho cada 10 min por si cambia la fecha
+            esperar(min(falta, 600))  # re-consulta como mucho cada 10 min por si cambia la fecha
             continue
-        state["abiertas"] = (state["abiertas"] + [f"{m['slug']}|{s['key']}|{st.isoformat()}"])[-200:]
-        save_state(state)
+        marcar_abierta(m, s, st)
         notificar(f"Abriendo la preventa de <b>{bot.esc(m['name'])}</b> ({bot.esc(s['label'])}, "
                   f"{st.astimezone(bot.TZ):%H:%M} h) en tu PC.")
         try:
@@ -562,6 +1071,7 @@ def main():
     ap.add_argument("--login", action="store_true", help="abrir Chrome para iniciar sesión una vez")
     ap.add_argument("--ahora", metavar="PARTIDO", help="abrir ya la preventa de ese partido (p. ej. osasuna)")
     ap.add_argument("--partido", metavar="TEXTO", help="vigilar solo los partidos que contengan TEXTO")
+    ap.add_argument("--enlace", metavar="URL", help="abrir la preventa del partido de ese enlace y hacerlo todo hasta el pago")
     ap.add_argument("--lista", action="store_true", help="ver las próximas ventas para socios")
     ap.add_argument("--minutos", type=int, help="minutos de antelación (por defecto 10)")
     a = ap.parse_args()
@@ -575,6 +1085,8 @@ def main():
             lista()
         elif a.ahora:
             ahora(a.ahora)
+        elif a.enlace:
+            lanzar_enlace(a.enlace)
         else:
             vigilar(a.partido)
     except KeyboardInterrupt:

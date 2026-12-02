@@ -51,11 +51,11 @@ BASE = "https://www.realmadrid.com"
 CALENDAR_URL = BASE + "/es-ES/calendario?filter-football=primer-equipo-masculino&filter-basketball="
 TICKETS_LIST_URL = BASE + "/es-ES/entradas?filter-tickets=vip;general&filter-football=primer-equipo-masculino"
 MATCH_TICKETS_URL = BASE + "/es-ES/futbol/partidos/entradas/{slug}"
-# Enlace DIRECTO a la preventa de socios (cola -> «Acceder» con tu usuario de socio -> asientos).
-# La página …/select/<evento>/presale solo abre si antes has pasado por la cola de Queue-it; abierta
-# directamente no carga. Por eso el enlace entra por la cola, igual que el botón «Preventa Socios»:
-# https://oneboxtm.queue-it.net/?c=oneboxtm&e=rm2627socios&t=https://tickets.realmadrid.com/realmadrid_liga_socios/select/2939861
-# Al terminar la cola, la web te lleva sola a …/select/2939861/presale (formulario «Acceder»).
+# La Preventa Socios NO tiene un enlace directo fijo. El botón «Preventa Socios» de la página del
+# partido pide a la web del club (con tu sesión de socio iniciada) un enlace firmado y caducable:
+#   https://tickets.realmadrid.com/verify-access?ts=…&channel-name=…&partner-id=…&session-id=…&sign=…
+# Cualquier enlace montado a mano (…/select/<evento>/presale, o la cola de Queue-it) da
+# «Acceso restringido». Por eso el aviso lleva a la página del partido y ahí se pulsa el botón.
 TICKETS_HOST = "https://tickets.realmadrid.com"
 SELECT_URL = TICKETS_HOST + "/{channel}/select/{event}"
 QUEUE_URL = "https://oneboxtm.queue-it.net/?c=oneboxtm&e={queue}&t={target}"
@@ -282,30 +282,10 @@ def queue_event(now=None):
 
 
 def presale_url(match):
-    """Enlace directo a la Preventa Socios, entrando por la cola, p. ej.
-    https://oneboxtm.queue-it.net/?c=oneboxtm&e=rm2627socios&t=https%3A%2F%2Ftickets.realmadrid.com%2Frealmadrid_liga_socios%2Fselect%2F2939861
-
-    El número del evento sale de los enlaces de compra del partido (VIP / público general).
-    El canal de socios es «realmadrid_<competición>_socios», que se deduce del canal VIP
-    («realmadrid_ligamatchday» -> «realmadrid_liga_socios»). Si no hay datos, None.
-    """
-    event, channels = None, []
-    for url in ticket_links(match):
-        mm = TICKET_LINK_RE.search(url)
-        if mm:
-            event = event or mm.group(2)
-            channels.append(mm.group(1).lower())
-    if not event:
-        return None
-    channel = next((c for c in channels if c.endswith("_socios")), None)
-    if not channel:
-        for c in channels:
-            mm = re.fullmatch(r"realmadrid_([a-z]+?)matchday", c)
-            if mm:
-                channel = f"realmadrid_{mm.group(1)}_socios"
-                break
-    target = SELECT_URL.format(channel=channel or PRESALE_CHANNEL_DEFAULT, event=event)
-    return QUEUE_URL.format(queue=queue_event(), target=quote(target, safe=""))
+    """Antes devolvía un enlace directo a la preventa, pero la web exige un enlace firmado que solo
+    genera el botón «Preventa Socios» con tu sesión iniciada (ver comentario de arriba). Devuelve
+    None para que el aviso lleve a la página del partido, donde se pulsa ese botón."""
+    return None
 
 
 def get_ticket_news():
@@ -421,8 +401,10 @@ def check(dry_run=False, now=None):
                    "«Preventa Socios». Si tienes el lanzador abierto en el PC, lo hace él solo.")
         else:
             buy_button = ("🎟️ IR A PREVENTA SOCIOS", link)
-            how = ("👉 En la página pulsa <b>«Preventa Socios»</b> con tu sesión de socio iniciada y "
-                   "entrarás en la cola. Si tienes el lanzador abierto en el PC, lo hace él solo.")
+            how = ("👉 Pulsa el botón y, en la página del partido, pulsa <b>«Preventa Socios»</b> (con tu "
+                   "sesión de realmadrid.com iniciada). Entrarás en la cola; cuando sea tu turno pulsa "
+                   "<b>«Acceder»</b> y luego <b>«Continuar compra»</b> para elegir asientos y pagar. "
+                   "Si tienes el lanzador abierto en el PC, lo hace él solo.")
         for s in sales:
             base = f"{m['slug']}|{s['key']}|{s['start'].isoformat()}"
             # 1) Fecha publicada

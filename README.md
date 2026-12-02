@@ -55,14 +55,10 @@ python rm_entradas_bot.py --loop 300    # vigila cada 5 minutos mientras esté a
 
 ## Lanzador de la preventa en tu PC (entra solo en la cola)
 
-Los avisos del bot llevan el **enlace directo a la Preventa Socios** de cada partido, con este formato:
-
-`https://oneboxtm.queue-it.net/?c=oneboxtm&e=rm2627socios&t=https://tickets.realmadrid.com/realmadrid_liga_socios/select/<evento>`
-
-El número del evento lo saca de la web del club, y el canal de socios lo deduce de la competición (`realmadrid_liga_socios` para LaLiga). La cola (`rm2627socios`) cambia cada temporada en julio; se puede fijar con la variable `QUEUE_EVENT`. Ese enlace te mete en la cola, igual que el botón «Preventa Socios» de la web (la página `…/presale` no se puede abrir directamente sin pasar antes por la cola). Cuando es tu turno pulsas **«Acceder»** (usuario y contraseña de socio) y **«Continuar compra»**, y ya estás eligiendo asientos. Debajo va también el botón «Página del partido», por si el enlace directo fallase en alguna competición. El lanzador hace todo esto solo en tu PC:
+Los avisos del bot llevan a la **página del partido**, donde pulsas **«Preventa Socios»** con tu sesión de realmadrid.com iniciada. No existe un enlace directo fijo a la preventa: ese botón genera en el momento un enlace firmado y caducable (`tickets.realmadrid.com/verify-access?…&sign=…`) ligado a tu sesión, y cualquier enlace montado a mano da «Acceso restringido». Tras la cola pulsas **«Acceder»** y **«Continuar compra»**, y ya estás eligiendo asientos. El lanzador hace todo esto solo en tu PC:
 
 1. 10 minutos antes (`MINUTOS_ANTES`) abre Chrome con tu sesión de socio iniciada.
-2. A la hora exacta de apertura abre el enlace directo de la preventa y entra en la cola. Si el club no publica el número del evento, pulsa «Preventa Socios» en la página del partido.
+2. A la hora exacta de apertura pulsa «Preventa Socios» en la página del partido y entra en la cola.
 3. Cuando es tu turno valida a los socios del `.env` («Acceder» y, para cada socio extra, «Añadir más Socios / Madridistas») y luego pulsa «Continuar compra». La verificación de Cloudflare no la toca: espera a que se complete sola.
 4. Te deja la ventana delante en la página de asientos (y te avisa por Telegram si lo configuras). Elegir asientos y pagar lo haces tú.
 

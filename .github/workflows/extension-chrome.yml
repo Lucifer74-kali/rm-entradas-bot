@@ -1,0 +1,28 @@
+name: Extensión de Chrome EntradasRM
+
+# Construye la extensión y la publica en
+# https://github.com/Lucifer74-kali/rm-entradas-bot/releases/download/extension/EntradasRM-Chrome.zip
+on:
+  push:
+    branches: [main]
+    paths: ["extension/**", "android/app/src/main/assets/auto.js", ".github/workflows/extension-chrome.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  zip:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 extension/construir.py
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view extension >/dev/null 2>&1 || gh release create extension --target "$GITHUB_SHA" \
+            --title "EntradasRM para Chrome (Windows)" \
+            --notes "Descomprime EntradasRM-Chrome.zip y cárgala en chrome://extensions (Modo de desarrollador → Cargar descomprimida)."
+          gh release upload extension extension/dist/EntradasRM-Chrome.zip --clobber

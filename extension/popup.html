@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<style>
+  body { width: 320px; margin: 0; font: 14px "Segoe UI", system-ui, sans-serif; color: #111; }
+  header { background: #0B1F4D; color: #fff; padding: 12px 14px; display: flex; align-items: center; gap: 10px; }
+  header img { width: 32px; height: 32px; }
+  header b { font-size: 18px; }
+  main { padding: 12px 14px; }
+  h2 { font-size: 14px; margin: 14px 0 6px; }
+  p { margin: 4px 0 8px; color: #444; line-height: 1.35; }
+  input { width: 100%; box-sizing: border-box; padding: 7px 8px; margin: 3px 0; border: 1px solid #bbb; border-radius: 6px; font: inherit; }
+  button { width: 100%; padding: 9px; margin-top: 8px; border: 0; border-radius: 6px; color: #fff; font: 600 14px inherit; cursor: pointer; }
+  .gris { background: #555; } .azul { background: #00529F; font-size: 15px; } .rojo { background: #B3261E; }
+  #estado { margin-top: 10px; padding: 8px; border-radius: 6px; background: #F1F3F7; min-height: 18px; }
+</style>
+</head>
+<body>
+<header><img src="iconos/icono48.png" alt=""><b>EntradasRM</b></header>
+<main>
+  <p>Entra en la preventa, valida a tus socios, pulsa «Continuar compra» y se para en la página de zonas y asientos. <b>Los asientos y el pago los haces tú.</b></p>
+
+  <h2>Socios</h2>
+  <input id="socio1" placeholder="Nº socio 1" inputmode="numeric" autocomplete="off">
+  <input id="clave1" placeholder="Contraseña socio 1" type="password" autocomplete="off">
+  <input id="socio2" placeholder="Nº socio 2" inputmode="numeric" autocomplete="off">
+  <input id="clave2" placeholder="Contraseña socio 2" type="password" autocomplete="off">
+  <button id="guardar" class="gris">Guardar socios</button>
+
+  <h2>Preventa</h2>
+  <p>Abre en Chrome el enlace «🎟️ Comprar» del aviso de Telegram (con tu sesión de realmadrid.com iniciada) y pulsa:</p>
+  <button id="activar" class="azul">ENTRAR EN LA PREVENTA</button>
+  <button id="parar" class="rojo">Parar</button>
+  <div id="estado"></div>
+</main>
+<script src="popup.js"></script>
+</body>
+</html>

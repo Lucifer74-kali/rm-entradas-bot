@@ -366,7 +366,7 @@ def check(dry_run=False, now=None):
                 notified.add(k_rem)
                 fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] else ""
                 messages.append(f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n\n{match_header(m)}{fin}\n\n"
-                                f"🎟️ Compra Entradas: {m['url']}")
+                                f"🎟️ Comprar: {m['url']}")
 
         # 4) Partidos fuera: cualquier info de entradas nueva
         if not m["home"]:

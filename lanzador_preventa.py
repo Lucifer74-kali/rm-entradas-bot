@@ -307,55 +307,88 @@ def socios_env():
 
 
 def acceder_y_continuar(page, minutos=90):
-    """Tras la cola: valida a los socios del .env en el formulario «Acceder» (el 1º directamente y
-    los demás con «Añadir más Socios / Madridistas») y luego pulsa «Continuar compra».
+    """Tras la cola: valida a los socios del .env y luego pulsa «Continuar compra».
 
-    Si no hay socios en el .env, usa lo que autorrellene Chrome. La verificación de Cloudflare NO
-    se toca: se espera a que se complete sola; si pide algo, la resuelves tú en la ventana.
+    - 1er socio: formulario «Usuario» + «Contraseña» -> botón «Acceder».
+    - Socios extra: «Añadir más Socios / Madridistas» -> formulario «Número» + «Contraseña» ->
+      botón «Añadir». El contador «N/4» de abajo indica cuántos van validados.
+    Chrome suele autorrellenar el primer socio en todos los formularios: por eso se sobrescribe
+    siempre con el socio que toca. Si no hay socios en el .env, usa lo que autorrellene Chrome.
+    La verificación de Cloudflare NO se toca: se espera a que se complete sola.
     """
     socios = socios_env()
-    acceder = page.get_by_role("button", name=re.compile(r"^\s*acceder\s*$", re.I))
-    anadir = page.get_by_role("button", name=re.compile(r"a[ñn]adir m[aá]s socios", re.I))
+    enviar = page.get_by_role("button", name=re.compile(r"^\s*(acceder|a[ñn]adir)\s*$", re.I))
+    anadir_mas = page.get_by_role("button", name=re.compile(r"a[ñn]adir m[aá]s socios", re.I))
     continuar = page.get_by_role("button", name=re.compile(r"continuar compra", re.I))
+    usuario_re = re.compile(r"usuario|n[úu]mero", re.I)
+    objetivo = max(len(socios), 1)
     fin = time.time() + minutos * 60
-    validados = 0              # socios ya validados
-    rellenado_para = None      # índice del socio cuyo formulario ya está relleno
+    validados = 0
+    rellenado_para = None
     avisado_cola = False
+
+    def visible(loc):
+        try:
+            return loc.count() and loc.first.is_visible()
+        except Exception:  # noqa: BLE001
+            return False
+
+    def contador():
+        """Lee «N/4» del panel de socios (None si no aparece)."""
+        try:
+            m = re.search(r"\b([1-4])\s*/\s*4\b", page.locator("body").inner_text(timeout=2000))
+            return int(m.group(1)) if m else None
+        except Exception:  # noqa: BLE001
+            return None
+
+    def continuar_compra():
+        log("Pulso «Continuar compra»")
+        continuar.first.click()
+        page.wait_for_timeout(1500)
+        log("✅ Ya estás en la página para elegir asientos")
+        return True
+
     while time.time() < fin:
         try:
-            visible = lambda loc: loc.count() and loc.first.is_visible()  # noqa: E731
-            if visible(acceder):
-                i = validados
-                if socios and i < len(socios) and rellenado_para != i:
-                    num, clave = socios[i]
-                    usuario = page.get_by_label(re.compile(r"usuario", re.I)).first
+            n = contador()
+            if n:
+                validados = max(validados, n)
+            if validados >= objetivo and visible(continuar):
+                return continuar_compra()
+            if visible(enviar):
+                if socios and rellenado_para != validados:
+                    num, clave = socios[validados]
+                    usuario = page.get_by_label(usuario_re).first
                     clave_in = page.locator(PASS_SEL).first
                     if usuario.count():
                         usuario.fill(num)
                     if clave and clave_in.count():
                         clave_in.fill(clave)
-                    rellenado_para = i
+                    rellenado_para = validados
                     log(f"Formulario rellenado para el socio {num}")
-                if acceder.first.is_enabled():
-                    log("Pulso «Acceder»")
-                    acceder.first.click()
+                if enviar.first.is_enabled():
+                    antes = validados
+                    log(f"Pulso «{enviar.first.inner_text().strip()}»")
+                    enviar.first.click()
                     page.wait_for_timeout(2500)
-                    if not visible(acceder):
-                        validados += 1
+                    n = contador()
+                    if n and n > antes:
+                        validados = n
+                    elif not n and not visible(enviar):
+                        validados = antes + 1
+                    if validados > antes:
                         rellenado_para = None
-                        log(f"Socio validado ({validados}/{max(len(socios), 1)})")
+                        log(f"Socio validado ({validados}/{objetivo})")
                     continue
             elif visible(continuar):
-                if validados < len(socios) and visible(anadir):
+                if validados == 0:
+                    validados = 1  # el panel «Se ha validado correctamente» ya está a la vista
+                if validados < objetivo and visible(anadir_mas):
                     log("Pulso «Añadir más Socios / Madridistas»")
-                    anadir.first.click()
+                    anadir_mas.first.click()
                     page.wait_for_timeout(1500)
                     continue
-                log("Pulso «Continuar compra»")
-                continuar.first.click()
-                page.wait_for_timeout(1500)
-                log("✅ Ya estás en la página para elegir asientos")
-                return True
+                return continuar_compra()
             elif "queue" in page.url.lower() and not avisado_cola:
                 log("En la cola de espera… cuando sea tu turno pulsaré «Acceder».")
                 avisado_cola = True

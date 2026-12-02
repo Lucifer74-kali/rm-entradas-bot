@@ -364,10 +364,9 @@ def check(dry_run=False, now=None):
             if k_open not in notified and s["start"] <= now and still_open:
                 notified.add(k_open)
                 notified.add(k_rem)
-                link = s["link"] or m["url"]
                 fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] else ""
                 messages.append(f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n\n{match_header(m)}{fin}\n\n"
-                                f"🎟️ Comprar: {link}\nℹ️ Info: {m['url']}")
+                                f"🎟️ Compra Entradas: {m['url']}")
 
         # 4) Partidos fuera: cualquier info de entradas nueva
         if not m["home"]:

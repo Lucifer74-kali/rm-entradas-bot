@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "*/10 * * * *"   # cada 10 minutos (GitHub puede retrasarlo unos minutos)
   workflow_dispatch:          # botón "Run workflow" para lanzarlo a mano
+    inputs:
+      enviar_sonido:
+        description: "Mandar al chat el tono «¡Hala Madrid!» x3 (para ponerlo como sonido de notificación)"
+        type: boolean
+        default: false
 
 permissions:
   contents: write             # para guardar state.json en el repositorio
@@ -24,6 +29,13 @@ jobs:
           python-version: "3.12"
 
       - run: pip install -r requirements.txt
+
+      - name: Mandar tono «¡Hala Madrid!»
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.enviar_sonido }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python rm_entradas_bot.py --sonido
 
       - name: Comprobar entradas
         env:

@@ -503,6 +503,87 @@ def socios_env():
     return out
 
 
+CLOUDFLARE_TXT_RE = re.compile(r"verificaci[oó]n de seguridad|verifica(r)? que (eres|es) (un )?(ser )?humano|"
+                               r"verifying you are human|performing security verification|"
+                               r"comprobando si (la|tu) conexi[oó]n es segura|just a moment|un momento", re.I)
+
+
+def estado_pagina(page):
+    """'cloudflare' (verificación de seguridad), 'cola' (Queue-it) o '' (otra cosa)."""
+    try:
+        if any("challenges.cloudflare.com" in (f.url or "") for f in page.frames):
+            return "cloudflare"
+        if CLOUDFLARE_TXT_RE.search(page.title() or ""):
+            return "cloudflare"
+        if "queue-it" in page.url.lower() or "queue" in page.url.lower():
+            return "cola"
+        if CLOUDFLARE_TXT_RE.search(page.locator("body").inner_text(timeout=500)[:600]):
+            return "cloudflare"
+    except Exception:  # noqa: BLE001
+        pass
+    return ""
+
+
+class Vigia:
+    """Avisa por Telegram (con captura) de en qué punto está la ventana mientras se espera al
+    formulario de socios, para que nunca te quedes sin saber qué pasa:
+      - Verificación de Cloudflare atascada: trae la ventana al frente, pita y te pide que pulses
+        TÚ la casilla (el lanzador no toca la verificación). Si sigue sin pasar, te lo dice.
+      - Cola de Queue-it: captura al entrar y cada 5 min (para ver tu posición / tiempo estimado).
+      - Página que no reconoce durante 1 min: captura para que veas dónde está."""
+
+    def __init__(self, page):
+        self.page = page
+        self.estado = None
+        self.desde = time.time()
+        self.ultimo_aviso = 0
+        self.avisos_cf = 0
+
+    def revisar(self, hay_formulario):
+        ahora = time.time()
+        est = "form" if hay_formulario else estado_pagina(self.page)
+        if est != self.estado:
+            if self.estado == "cloudflare" and self.avisos_cf:
+                log("Verificación de seguridad superada ✔")
+                notificar("✅ Verificación de seguridad superada. Sigo yo.")
+            self.estado, self.desde, self.ultimo_aviso, self.avisos_cf = est, ahora, 0, 0
+            if est == "cola":
+                log("En la cola de espera… cuando sea tu turno validaré a los socios.")
+                foto(self.page, "⏳ Estás en la <b>cola</b>. Te mando captura cada 5 min; cuando sea tu turno "
+                                "valido a los socios solo.")
+                self.ultimo_aviso = ahora
+            return
+        dur = ahora - self.desde
+        if est == "cloudflare":
+            if dur > 5 and ahora - self.ultimo_aviso > 120 and self.avisos_cf < 4:
+                self.avisos_cf += 1
+                self.ultimo_aviso = ahora
+                try:
+                    self.page.bring_to_front()
+                except Exception:  # noqa: BLE001
+                    pass
+                pitar()
+                if self.avisos_cf == 1:
+                    log("⚠️ Cloudflare pide la verificación de seguridad: púlsala tú en la ventana")
+                    foto(self.page, "⚠️ La web pide la <b>verificación de seguridad</b> (Cloudflare) y no pasa sola. "
+                                    "<b>Ve al PC y pulsa tú la casilla</b> «Verifica que eres un ser humano». "
+                                    "En cuanto pase, sigo yo con los socios.")
+                elif self.avisos_cf < 4:
+                    foto(self.page, f"⚠️ Sigo parado en la verificación de seguridad ({int(dur // 60)} min). "
+                                    "Pulsa tú la casilla en la ventana del PC.")
+                else:
+                    foto(self.page, "⛔ La verificación de seguridad no termina de pasar en la ventana del "
+                                    "lanzador: Cloudflare no se fía de ella. Entra tú a mano desde tu Chrome "
+                                    "normal o el móvil con este enlace:\n" + bot.esc(self.page.url))
+        elif est == "cola":
+            if ahora - self.ultimo_aviso > 300:
+                self.ultimo_aviso = ahora
+                foto(self.page, f"⏳ Sigues en la cola ({int(dur // 60)} min).")
+        elif est == "" and dur > 60 and not self.ultimo_aviso:
+            self.ultimo_aviso = ahora
+            foto(self.page, "🤔 Llevo 1 min esperando el formulario de socios y no lo veo. Así está la ventana:")
+
+
 def acceder_y_continuar(page, minutos=90):
     """Tras la cola: valida a los socios del .env y luego pulsa «Continuar compra» (o «Seguir
     comprando»). Devuelve (ok, segundos): segundos = desde que aparece el formulario del 1er socio
@@ -513,7 +594,7 @@ def acceder_y_continuar(page, minutos=90):
       botón «Añadir». El contador «N/4» de abajo indica cuántos van validados.
     Chrome suele autorrellenar el primer socio en todos los formularios: por eso se sobrescribe
     siempre con el socio que toca. Si no hay socios en el .env, usa lo que autorrellene Chrome.
-    La verificación de Cloudflare NO se toca: se espera a que se complete sola.
+    La verificación de Cloudflare NO se toca: si no pasa sola, te avisa para que la pulses tú.
     """
     socios = socios_env()
     enviar = page.get_by_role("button", name=re.compile(r"^\s*(acceder|a[ñn]adir)\s*$", re.I)).locator("visible=true")
@@ -529,7 +610,7 @@ def acceder_y_continuar(page, minutos=90):
     fin = time.time() + minutos * 60
     validados = 0
     rellenado_para = None
-    avisado_cola = False
+    vigia = Vigia(page)
 
     def visible(loc):
         try:
@@ -641,11 +722,11 @@ def acceder_y_continuar(page, minutos=90):
                     acceso_socio.first.click()
                     esperar(lambda: visible(enviar), 5)
                 continue
-            elif "queue" in page.url.lower() and not avisado_cola:
-                log("En la cola de espera… cuando sea tu turno pulsaré «Acceder».")
-                avisado_cola = True
+            else:
+                vigia.revisar(False)
         except Exception:  # noqa: BLE001 - la página cambia mientras miramos
-            pass
+            if page.is_closed():
+                raise
         page.wait_for_timeout(50)
     log("No he llegado a la página de asientos. Termina tú en la ventana.")
     return False, None
@@ -1058,6 +1139,10 @@ def lanzar_enlace(url, escucha=None):
     try:
         preventa(slug, apertura, nombre, directo)
     except Exception as e:  # noqa: BLE001
+        if "has been closed" in str(e):
+            log("Has cerrado la ventana de Chrome del lanzador. Sigo vigilando.")
+            notificar("ℹ️ Se ha cerrado la ventana de Chrome del lanzador antes de terminar. Sigo vigilando.")
+            return
         log("Error en el navegador:", e)
         notificar(f"⚠️ Error en el navegador: {bot.esc(str(e)[:200])}")
 
@@ -1103,7 +1188,12 @@ def vigilar(filtro=None):
         try:
             preventa(m["slug"], st, m["name"], bot.presale_url(m))
         except Exception as e:  # noqa: BLE001
-            log("Error en el navegador:", e)
+            if "has been closed" in str(e):
+                log("Has cerrado la ventana de Chrome del lanzador. Sigo vigilando.")
+                notificar("ℹ️ Se ha cerrado la ventana de Chrome del lanzador antes de terminar. Sigo vigilando.")
+            else:
+                log("Error en el navegador:", e)
+                notificar(f"⚠️ Error en el navegador: {bot.esc(str(e)[:200])}")
 
 
 def ahora(texto):

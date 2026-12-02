@@ -321,6 +321,11 @@ def acceder_y_continuar(page, minutos=90):
     anadir_mas = page.get_by_role("button", name=re.compile(r"a[ñn]adir m[aá]s socios", re.I))
     continuar = page.get_by_role("button", name=re.compile(r"continuar compra", re.I))
     usuario_re = re.compile(r"usuario|n[úu]mero", re.I)
+    # Si la web recuerda al titular, tras la cola salta directamente al mapa de asientos con 1 socio
+    # validado (icono de cuenta con un «1»). Entonces el 2º socio se añade desde ese icono →
+    # «Acceso Socio RM / Madridista».
+    cuenta = page.get_by_role("button", name=re.compile(r"account_circle", re.I))
+    acceso_socio = page.get_by_role("menuitem", name=re.compile(r"acceso socio", re.I))
     objetivo = max(len(socios), 1)
     fin = time.time() + minutos * 60
     validados = 0
@@ -405,6 +410,19 @@ def acceder_y_continuar(page, minutos=90):
                     esperar(lambda: visible(enviar), 5)  # formulario del siguiente socio
                     continue
                 return continuar_compra()
+            elif visible(cuenta):
+                mm = re.search(r"(\d)", cuenta.first.inner_text() or "")
+                if mm:
+                    validados = max(validados, int(mm.group(1)))
+                if validados >= objetivo:
+                    log("✅ Ya estás en la página para elegir asientos con todos los socios validados")
+                    return True
+                log("Mapa de asientos con socios pendientes: abro «Acceso Socio RM / Madridista»")
+                cuenta.first.click()
+                if esperar(lambda: visible(acceso_socio), 3):
+                    acceso_socio.first.click()
+                    esperar(lambda: visible(enviar), 5)
+                continue
             elif "queue" in page.url.lower() and not avisado_cola:
                 log("En la cola de espera… cuando sea tu turno pulsaré «Acceder».")
                 avisado_cola = True

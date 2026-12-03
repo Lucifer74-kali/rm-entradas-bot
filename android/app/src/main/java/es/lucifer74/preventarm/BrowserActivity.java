@@ -40,7 +40,7 @@ public class BrowserActivity extends Activity {
     private Button parar;
     private final Handler h = new Handler(Looper.getMainLooper());
     private String script;
-    private boolean auto, listo, cargando, publico;
+    private boolean auto, listo, cargando;
     private int validados;
     private long t0, ultimaCarga;
     private String ultimoEstado = "";
@@ -104,20 +104,13 @@ public class BrowserActivity extends Activity {
     private void abrir(Intent i) {
         String url = i.getStringExtra("url");
         boolean a = i.getBooleanExtra("auto", true);
-        boolean pub = i.getBooleanExtra("publico", false);
         if (url == null && i.getData() != null) url = i.getData().toString();  // enlace abierto desde Telegram
         if (url == null) url = Prefs.HOME;
-        if (a && !pub && Prefs.socios(this) == 0) {
+        if (a && Prefs.socios(this) == 0) {
             Toast.makeText(this, "Configura los socios en la app antes de entrar", Toast.LENGTH_LONG).show();
             a = false;
         }
-        if (a) {
-            android.content.SharedPreferences.Editor ed = Prefs.get(this).edit().putString("ultimo", url);
-            if (url.equals(Prefs.s(this, "aviso_url"))) ed.putBoolean("aviso_usado", true);
-            ed.apply();
-            ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(AvisoListener.ID_NOTIF);
-        }
-        publico = pub;
+        if (a) Prefs.get(this).edit().putString("ultimo", url).apply();
         auto = a; listo = false; validados = 0; t0 = 0;
         poner(auto ? "🤖 Abriendo el partido…" : "Inicia sesión y vuelve atrás", false);
         web.loadUrl(url);
@@ -143,14 +136,14 @@ public class BrowserActivity extends Activity {
             par.put(Prefs.s(this, "clave" + i));
             socios.put(par);
         }
-        return "{\"socios\":" + socios + ",\"validados\":" + validados + ",\"t0\":" + (t0 > 0 ? 1 : 0) + ",\"publico\":" + publico + "}";
+        return "{\"socios\":" + socios + ",\"validados\":" + validados + ",\"t0\":" + (t0 > 0 ? 1 : 0) + "}";
     }
 
     private void reaccionar(String r) {
         long ahora = SystemClock.elapsedRealtime();
         switch (r) {
             case "sinboton":
-                poner("⏳ Esperando a que abra la venta… (recargo cada 4 s)", false);
+                poner("⏳ Esperando el botón «Preventa Socios»… (recargo cada 4 s)", false);
                 if (!cargando && ahora - ultimaCarga > RECARGA_MS) { cargando = true; web.reload(); }
                 break;
             case "nosesion": poner("🔑 No hay sesión: inicia sesión aquí mismo y sigo yo", false); break;

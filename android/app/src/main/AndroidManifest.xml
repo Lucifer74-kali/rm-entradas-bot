@@ -2,7 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- allowBackup=false: las contraseñas de los socios no salen del móvil (ni a copias en la nube) -->
     <application
@@ -37,14 +36,5 @@
                     android:pathPattern="/.*/futbol/partidos/entradas/.*" />
             </intent-filter>
         </activity>
-
-        <!-- Lee las notificaciones de Telegram para recoger el enlace del aviso «¡YA A LA VENTA…!» -->
-        <service android:name=".AvisoListener" android:exported="true"
-            android:label="EntradasRM · avisos de Telegram"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-        </service>
     </application>
 </manifest>

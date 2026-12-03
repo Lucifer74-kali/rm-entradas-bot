@@ -335,7 +335,8 @@ def h(obj):
 def aviso_previo(m, s, now):
     """Aviso con el enlace de compra unos minutos antes de que abra la venta."""
     mins = max(1, round((s["start"] - now).total_seconds() / 60))
-    return (f"⏰ <b>En {mins} min abre la venta para {esc(s['label'])}</b>\n\n"
+    return (f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n"
+            f"⏰ Abre en {mins} min\n\n"
             f"{match_header(m)}\n\n{sale_line(s)}\n\n🎟️ Comprar: {m['url']}")
 
 
@@ -361,7 +362,7 @@ def check(dry_run=False, now=None):
             if k_ann not in notified:
                 notified.add(k_ann)
                 if s["start"] > now:
-                    messages.append(f"📢 <b>Fecha de venta para socios publicada</b>\n\n{match_header(m)}\n\n"
+                    messages.append(f"📢 <b>Fecha de venta para {esc(s['label'])} publicada</b>\n\n{match_header(m)}\n\n"
                                     f"{sale_line(s)}\n\n🔗 {m['url']}")
             # 2) Recordatorio
             k_rem = "rem|" + base

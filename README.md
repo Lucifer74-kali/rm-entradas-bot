@@ -6,7 +6,7 @@ Te avisa por Telegram cuando el Real Madrid publica o abre la venta de entradas 
 
 | Aviso | Cuándo llega |
 |---|---|
-| 📢 Fecha de venta para socios publicada | En cuanto el club publica la fecha para Socios abonados, Socios no abonados, Socios afectados UEFA, etc. |
+| 📢 Fecha de venta para Socios no abonados / Público en general publicada | En cuanto el club publica la fecha para Socios abonados, Socios no abonados, Socios afectados UEFA, etc. |
 | ⏰ Recordatorio | 60 minutos antes de que abra (se cambia con `REMINDER_MINUTES`) |
 | 🟢 ¡Ya a la venta! | Cuando abre la venta, con el enlace para comprar |
 | ✈️ Partido fuera | Cuando aparece información de entradas en un partido fuera de casa |

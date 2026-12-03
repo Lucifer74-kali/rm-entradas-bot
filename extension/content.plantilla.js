@@ -58,11 +58,11 @@
     const lista = [];
     if (socios.socio1) lista.push([socios.socio1, socios.clave1 || ""]);
     if (socios.socio2) lista.push([socios.socio2, socios.clave2 || ""]);
-    return { socios: lista, validados: activo.validados || 0, t0: activo.t0 ? 1 : 0 };
+    return { socios: lista, validados: activo.validados || 0, t0: activo.t0 ? 1 : 0, publico: !!activo.publico };
   }
 
   const TEXTOS = {
-    sinboton: "⏳ Esperando el botón «Preventa Socios»… (recargo cada 4 s)",
+    sinboton: "⏳ Esperando a que abra la venta… (recargo cada 4 s)",
     nosesion: "🔑 No hay sesión: inicia sesión en realmadrid.com y sigo yo",
     login: "🔑 Inicia sesión con tu cuenta de socio",
     preventa: "👆 Pulsado «Preventa Socios»…", abriendo: "👆 Pulsado «Preventa Socios»…",

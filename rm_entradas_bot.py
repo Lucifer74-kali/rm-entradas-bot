@@ -477,6 +477,21 @@ def get_chat_id():
         print(f"chat_id = {cid}   ({name})")
 
 
+def reenviar(tipo, dry_run=False):
+    """Vuelve a mandar el aviso «¡YA A LA VENTA!» del próximo partido (para probar EntradasRM)."""
+    buscado = re.compile(r"no abonados" if tipo == "socios" else r"p[uú]blico", re.I)
+    for m in get_matches():
+        for s in socio_sales(m):
+            if buscado.search(s["label"]):
+                fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] else ""
+                msg = (f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n"
+                       f"🔁 Reenvío del aviso para probar EntradasRM\n\n{match_header(m)}\n\n"
+                       f"{sale_line(s)}{fin}\n\n🎟️ Comprar: {m['url']}")
+                return send(msg, dry_run=dry_run)
+    log("No hay ninguna venta de ese tipo en los próximos partidos")
+    return False
+
+
 def main():
     p = argparse.ArgumentParser(description="Avisos de entradas para socios del Real Madrid")
     p.add_argument("--dry-run", action="store_true", help="imprime los avisos en vez de enviarlos")
@@ -484,7 +499,12 @@ def main():
     p.add_argument("--test", action="store_true", help="enviar mensaje de prueba")
     p.add_argument("--get-chat-id", action="store_true", help="mostrar tu chat_id")
     p.add_argument("--status", action="store_true", help="enviar resumen del estado actual")
+    p.add_argument("--reenviar", choices=["socios", "publico"],
+                   help="volver a mandar el aviso «¡YA A LA VENTA!» (socios no abonados o público en general)")
     a = p.parse_args()
+
+    if a.reenviar:
+        sys.exit(0 if reenviar(a.reenviar, dry_run=a.dry_run) else 1)
 
     if a.get_chat_id:
         return get_chat_id()

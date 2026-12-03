@@ -6,7 +6,9 @@ import android.content.ClipboardManager;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
 import android.widget.Button;
@@ -25,6 +27,7 @@ public class MainActivity extends Activity {
 
     private EditText[] campos;
     private EditText enlace;
+    private TextView estadoAvisos, avisoInfo;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -40,8 +43,18 @@ public class MainActivity extends Activity {
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(Color.parseColor("#00529F"));
         col.addView(t);
-        col.addView(texto("Entra sola en la preventa, valida a los socios, pulsa «Continuar compra» y se para "
-                + "en la página de zonas y asientos. Los asientos y el pago los haces tú."));
+        col.addView(texto("Recoge sola el enlace del aviso de Telegram. Tú solo pulsas «ENTRAR EN LA PREVENTA»: "
+                + "entra, valida a los socios, pulsa «Continuar compra» y se para en zonas y asientos. "
+                + "Los asientos y el pago los haces tú."));
+
+        col.addView(titulo("Avisos de Telegram"));
+        col.addView(texto("Permite que EntradasRM lea las notificaciones para recoger el enlace del aviso "
+                + "«¡YA A LA VENTA…!». Solo mira los avisos del bot; no guarda ningún otro mensaje."));
+        estadoAvisos = texto("");
+        col.addView(estadoAvisos);
+        Button permiso = boton("Permitir leer los avisos de Telegram", "#555555");
+        permiso.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        col.addView(permiso);
 
         col.addView(titulo("Socios"));
         String[] claves = {"socio1", "clave1", "socio2", "clave2"};
@@ -68,8 +81,11 @@ public class MainActivity extends Activity {
         col.addView(login);
 
         col.addView(titulo("2 · Partido"));
-        col.addView(texto("Pulsa en Telegram el enlace «🎟️ Comprar» del aviso y elige abrirlo con EntradasRM, "
-                + "o compártelo con la app, o pega aquí el enlace."));
+        col.addView(texto("El enlace del aviso se pone aquí solo y te llega una notificación con el botón "
+                + "«ENTRAR EN LA PREVENTA». También puedes pegarlo a mano."));
+        avisoInfo = texto("");
+        avisoInfo.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(avisoInfo);
         enlace = new EditText(this);
         enlace.setHint("https://www.realmadrid.com/es-ES/futbol/partidos/entradas/…");
         enlace.setSingleLine(true);
@@ -88,11 +104,33 @@ public class MainActivity extends Activity {
             abrir(u, true);
         });
         col.addView(entrar);
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 1);
+        AvisoListener.crearCanal(this);
 
         ScrollView sv = new ScrollView(this);
         sv.addView(col);
         setContentView(sv);
         recibir(getIntent());
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        String lista = Settings.Secure.getString(getContentResolver(), "enabled_notification_listeners");
+        boolean on = lista != null && lista.contains(getPackageName());
+        long visto = Prefs.get(this).getLong("visto_ts", 0);
+        String extra = visto > 0 ? " Última notificación de Telegram recibida: "
+                + android.text.format.DateFormat.format("dd/MM HH:mm", visto) + "." : "";
+        estadoAvisos.setText(on ? "✅ Activado: el enlace del aviso se copiará solo." + extra
+                : "⚠️ Desactivado: pulsa el botón y activa EntradasRM en la lista.");
+        estadoAvisos.setTextColor(Color.parseColor(on ? "#1E8E3E" : "#B3261E"));
+        String url = Prefs.s(this, "aviso_url");
+        if (!url.isEmpty()) {
+            boolean usado = Prefs.get(this).getBoolean("aviso_usado", false);
+            if (!usado) enlace.setText(url);
+            avisoInfo.setText((usado ? "Último aviso: " : "📩 Enlace del aviso: ") + AvisoListener.partido(url)
+                    + " · " + AvisoListener.etiqueta(Prefs.s(this, "aviso_tipo")));
+        }
     }
 
     @Override
@@ -135,13 +173,15 @@ public class MainActivity extends Activity {
     private void abrir(String url, boolean auto) {
         guardar();
         if (auto) Prefs.get(this).edit().putString("ultimo", url).apply();
-        if (auto && Prefs.socios(this) == 0) {
+        boolean publico = auto && url.equals(Prefs.s(this, "aviso_url")) && "publico".equals(Prefs.s(this, "aviso_tipo"));
+        if (auto && !publico && Prefs.socios(this) == 0) {
             Toast.makeText(this, "Pon al menos el socio 1 y su contraseña", Toast.LENGTH_LONG).show();
             return;
         }
         Intent i = new Intent(this, BrowserActivity.class);
         i.putExtra("url", url);
         i.putExtra("auto", auto);
+        i.putExtra("publico", publico);
         startActivity(i);
     }
 

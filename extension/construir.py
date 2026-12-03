@@ -25,7 +25,7 @@ def main():
     if DIST.exists():
         shutil.rmtree(DIST)
     (DIST / "iconos").mkdir(parents=True)
-    for f in ("manifest.json", "popup.html", "popup.js"):
+    for f in ("manifest.json", "popup.html", "popup.js", "telegram.js", "fondo.js"):
         shutil.copy(AQUI / f, DIST / f)
     for f in (AQUI / "iconos").glob("*.png"):
         shutil.copy(f, DIST / "iconos" / f.name)

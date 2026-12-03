@@ -1,5 +1,5 @@
 // Automatización de la preventa dentro de la app. La app llama a esta función cada 0,3 s con
-// cfg = {socios: [[número, contraseña], ...], validados: n, t0: 0|1}.
+// cfg = {socios: [[número, contraseña], ...], validados: n, t0: 0|1, publico: true|false}.
 // Nunca pulsa nada de pago: se para en la página de zonas y asientos.
 (function (cfg) {
   var S = window.__rm || (window.__rm = {antes: -1, clickAt: 0, preventaAt: 0, masAt: 0, contAt: 0, cerrarAt: 0,
@@ -43,7 +43,9 @@
   if (/queue-it/.test(host)) return 'cola';
   if (host.indexOf('signin.') === 0) return 'login';
   if (host === 'www.realmadrid.com') {
-    var b = botones(/preventa\s+socios/i)[0];
+    // En la venta a público en general el botón puede llamarse distinto («Comprar entradas»…).
+    var b = botones(cfg.publico ? /preventa\s+socios|comprar\s+entradas|venta\s+(general|p[uú]blico)/i
+                                : /preventa\s+socios/i)[0];
     if (b) {
       if (now - S.preventaAt > 5000) { S.preventaAt = now; b.click(); return 'preventa'; }
       return 'abriendo';

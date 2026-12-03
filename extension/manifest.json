@@ -1,19 +1,27 @@
 {
   "manifest_version": 3,
   "name": "EntradasRM",
-  "version": "1.0.0",
-  "description": "Entra en la preventa de socios del Real Madrid, valida a tus socios, pulsa «Continuar compra» y se para en zonas y asientos. Los asientos y el pago los haces tú.",
+  "version": "1.1.0",
+  "description": "Recoge el enlace del aviso de Telegram, entra en la preventa del Real Madrid, valida a tus socios, pulsa «Continuar compra» y se para en zonas y asientos. Los asientos y el pago los haces tú.",
   "permissions": ["storage"],
-  "host_permissions": ["https://www.realmadrid.com/*", "https://tickets.realmadrid.com/*", "https://*.queue-it.net/*"],
+  "host_permissions": ["https://www.realmadrid.com/*", "https://tickets.realmadrid.com/*", "https://*.queue-it.net/*", "https://web.telegram.org/*"],
+  "background": {"service_worker": "fondo.js"},
   "action": {
     "default_title": "EntradasRM",
     "default_popup": "popup.html",
     "default_icon": {"16": "iconos/icono16.png", "32": "iconos/icono32.png", "48": "iconos/icono48.png", "128": "iconos/icono128.png"}
   },
   "icons": {"16": "iconos/icono16.png", "32": "iconos/icono32.png", "48": "iconos/icono48.png", "128": "iconos/icono128.png"},
-  "content_scripts": [{
-    "matches": ["https://www.realmadrid.com/*", "https://tickets.realmadrid.com/*", "https://*.queue-it.net/*"],
-    "js": ["content.js"],
-    "run_at": "document_idle"
-  }]
+  "content_scripts": [
+    {
+      "matches": ["https://www.realmadrid.com/*", "https://tickets.realmadrid.com/*", "https://*.queue-it.net/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": ["https://web.telegram.org/*"],
+      "js": ["telegram.js"],
+      "run_at": "document_idle"
+    }
+  ]
 }

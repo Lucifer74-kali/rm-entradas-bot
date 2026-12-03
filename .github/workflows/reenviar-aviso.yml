@@ -1,0 +1,35 @@
+name: Reenviar aviso «¡YA A LA VENTA!»
+
+# Vuelve a mandar a Telegram el aviso con el enlace de compra (sirve para probar EntradasRM).
+# - A mano: pestaña Actions → «Reenviar aviso» → Run workflow → elige socios o publico.
+# - O cambiando el archivo reenviar-aviso.txt (dentro va «socios» o «publico»).
+on:
+  workflow_dispatch:
+    inputs:
+      tipo:
+        description: "socios (Socios no abonados) o publico (Público en general)"
+        type: choice
+        options: [socios, publico]
+        default: socios
+  push:
+    branches: [main]
+    paths: ["reenviar-aviso.txt"]
+
+jobs:
+  reenviar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Reenviar
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TIPO: ${{ github.event.inputs.tipo }}
+        run: |
+          if [ -z "$TIPO" ]; then TIPO="$(tr -dc 'a-z' < reenviar-aviso.txt)"; fi
+          python rm_entradas_bot.py --reenviar "$TIPO"

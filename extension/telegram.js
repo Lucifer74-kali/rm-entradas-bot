@@ -1,0 +1,103 @@
+// EntradasRM (extensión de Chrome) · parte de Telegram Web.
+// Vigila el chat del bot en web.telegram.org. Cuando llega un aviso «¡YA A LA VENTA para Socios no
+// abonados!» o «¡YA A LA VENTA para Público en general!», copia el enlace del partido en EntradasRM
+// y muestra encima de Telegram el botón «ENTRAR EN LA PREVENTA». Al pulsarlo se abre el partido en
+// una pestaña nueva y la extensión sigue sola (cola, socios, «Continuar compra») hasta zonas y asientos.
+(function () {
+  const AVISO = /YA A LA VENTA para\s+(Socios no abonados|P[uú]blico en general)/i;
+  const ENLACE = /^https:\/\/www\.realmadrid\.com\/[^\s]*\/futbol\/partidos\/entradas\/[a-z0-9-]+/i;
+  const VALIDO_MS = 3 * 3600 * 1000;  // avisos de las últimas 3 horas (llegan 15 min antes de la venta)
+
+  let ultimoMid = null, panel = null;
+
+  function leerAviso(bubble) {
+    const ts = parseInt(bubble.getAttribute("data-timestamp") || "0", 10) * 1000;
+    if (!ts || Date.now() - ts > VALIDO_MS) return null;
+    const msg = bubble.querySelector(".message") || bubble;
+    const texto = (msg.innerText || "").replace(/\s+/g, " ");
+    const m = texto.match(AVISO);
+    if (!m) return null;
+    let enlace = null;
+    for (const a of msg.querySelectorAll("a[href]")) {
+      const r = (a.href || "").match(ENLACE);
+      if (r) { enlace = r[0]; break; }
+    }
+    if (!enlace) { const r = texto.match(/https:\/\/www\.realmadrid\.com\/\S*?\/futbol\/partidos\/entradas\/[a-z0-9-]+/i); enlace = r && r[0]; }
+    if (!enlace) return null;
+    const partido = enlace.split("/entradas/")[1].replace(/(-\d+)+$/, "").split("-")
+      .map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ");
+    const publico = /p[uú]blico/i.test(m[1]);
+    return {
+      enlace, partido, ts,
+      mid: bubble.getAttribute("data-peer-id") + ":" + bubble.getAttribute("data-mid"),
+      tipo: publico ? "publico" : "socios",
+      etiqueta: publico ? "Público en general" : "Socios no abonados",
+    };
+  }
+
+  function buscar() {
+    const bubbles = document.querySelectorAll(".bubble[data-mid][data-timestamp]");
+    for (let i = bubbles.length - 1; i >= 0; i--) {   // del más nuevo al más antiguo
+      const av = leerAviso(bubbles[i]);
+      if (!av) continue;
+      if (av.mid === ultimoMid) return;
+      ultimoMid = av.mid;
+      chrome.storage.local.get("aviso", ({ aviso }) => {
+        if (aviso && aviso.mid === av.mid && aviso.usado) return;   // ya lo usaste
+        if (aviso && aviso.ts > av.ts) return;                     // hay uno más nuevo guardado
+        chrome.storage.local.set({ aviso: av });
+        try { chrome.runtime.sendMessage({ tipo: "aviso" }); } catch (e) { /* extensión recargada */ }
+        mostrar(av);
+      });
+      return;
+    }
+  }
+
+  // ----- Panel encima de Telegram con el botón
+  function mostrar(av) {
+    if (panel) panel.remove();
+    panel = document.createElement("div");
+    panel.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:2147483647;width:330px;" +
+      "background:#0B1F4D;color:#fff;border-radius:12px;padding:14px 16px;box-shadow:0 6px 20px rgba(0,0,0,.35);" +
+      "font:14px 'Segoe UI',system-ui,sans-serif";
+    panel.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
+      '<b style="font-size:15px">🎟️ EntradasRM</b>' +
+      '<span data-x style="cursor:pointer;font-size:18px;line-height:1;opacity:.8">✕</span></div>' +
+      '<div style="margin-bottom:2px">Enlace copiado en EntradasRM:</div>' +
+      '<div data-p style="font-weight:600"></div>' +
+      '<div data-e style="opacity:.85;margin-bottom:10px"></div>' +
+      '<button data-b style="width:100%;padding:11px;border:0;border-radius:8px;background:#00529F;color:#fff;' +
+      'font:700 16px \'Segoe UI\',system-ui,sans-serif;cursor:pointer">ENTRAR EN LA PREVENTA</button>' +
+      '<div data-s style="margin-top:8px;opacity:.9;font-size:13px"></div>';
+    panel.querySelector("[data-p]").textContent = av.partido;
+    panel.querySelector("[data-e]").textContent = "Venta para " + av.etiqueta;
+    panel.querySelector("[data-x]").onclick = () => { panel.remove(); panel = null; };
+    panel.querySelector("[data-b]").onclick = () => entrar(av);
+    document.documentElement.appendChild(panel);
+  }
+
+  function entrar(av) {
+    const estado = panel && panel.querySelector("[data-s]");
+    chrome.storage.local.get("socios", ({ socios = {} }) => {
+      if (av.tipo === "socios" && (!socios.socio1 || !socios.clave1)) {
+        if (estado) estado.textContent = "Guarda antes tus socios en la extensión (icono EntradasRM).";
+        return;
+      }
+      chrome.storage.local.set({
+        activo: { hasta: Date.now() + 2 * 3600 * 1000, validados: 0, t0: 0, publico: av.tipo === "publico" },
+        aviso: Object.assign({}, av, { usado: true }),
+      }, () => {
+        try { chrome.runtime.sendMessage({ tipo: "abrir", url: av.enlace }); }
+        catch (e) { window.open(av.enlace, "_blank"); }
+        if (estado) estado.textContent = "✅ Abierto en una pestaña nueva. Sigue allí la barra azul.";
+        setTimeout(() => { if (panel) { panel.remove(); panel = null; } }, 4000);
+      });
+    });
+  }
+
+  new MutationObserver(() => { clearTimeout(buscar.t); buscar.t = setTimeout(buscar, 400); })
+    .observe(document.documentElement, { childList: true, subtree: true });
+  setInterval(buscar, 5000);
+  buscar();
+})();

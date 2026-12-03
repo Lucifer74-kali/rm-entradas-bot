@@ -1,4 +1,6 @@
 // EntradasRM para Windows.
+// Recoge sola el enlace del aviso «¡YA A LA VENTA…!» del bot de Telegram (vigila el chat del bot en una
+// ventana de Telegram Web dentro de la app) y te avisa junto al reloj con el botón «ENTRAR EN LA PREVENTA».
 // Igual que la app Android: entra en la preventa del partido, valida a los socios guardados,
 // pulsa «Continuar compra» y se para en la página de zonas y asientos. Los asientos y el pago
 // los haces tú. La verificación de seguridad de la web (Cloudflare) no la toca: si aparece, la
@@ -29,7 +31,15 @@ static class Program
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         if (Instalador.InstalarSiHaceFalta(args)) return;
-        Application.Run(new MainForm(args.Length > 0 ? Config.BuscarUrl(string.Join(" ", args)) : null));
+        using var unica = new Mutex(true, "EntradasRM-Lucifer74", out bool primera);
+        if (!primera)
+        {
+            MessageBox.Show("EntradasRM ya está abierta. La tienes junto al reloj (icono azul).", "EntradasRM");
+            return;
+        }
+        bool oculta = args.Contains("--oculta");
+        args = args.Where(a => a != "--oculta").ToArray();
+        Application.Run(new MainForm(args.Length > 0 ? Config.BuscarUrl(string.Join(" ", args)) : null, oculta));
     }
 }
 
@@ -64,6 +74,30 @@ static class Instalador
             MessageBox.Show("No he podido instalar EntradasRM (" + e.Message + "). La abro desde aquí.", "EntradasRM");
             return false;
         }
+    }
+
+    static string LnkInicio => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Startup), "EntradasRM.lnk");
+    public static bool ArrancaConWindows => File.Exists(LnkInicio);
+
+    /// <summary>Abre EntradasRM (escondida junto al reloj) al encender el PC, para no perder ningún aviso.</summary>
+    public static void ArrancarConWindows(bool si)
+    {
+        try
+        {
+            if (!si) { if (File.Exists(LnkInicio)) File.Delete(LnkInicio); return; }
+            string exe = File.Exists(ExeInstalado) ? ExeInstalado : (Environment.ProcessPath ?? ExeInstalado);
+            var tipo = Type.GetTypeFromProgID("WScript.Shell");
+            if (tipo == null) return;
+            dynamic shell = Activator.CreateInstance(tipo);
+            dynamic acceso = shell.CreateShortcut(LnkInicio);
+            acceso.TargetPath = exe;
+            acceso.Arguments = "--oculta";
+            acceso.WorkingDirectory = Path.GetDirectoryName(exe);
+            acceso.IconLocation = exe + ",0";
+            acceso.Description = "EntradasRM: vigila los avisos de entradas del Real Madrid";
+            acceso.Save();
+        }
+        catch { }
     }
 
     static void CrearAccesos(string exe)
@@ -102,6 +136,9 @@ class Config
     public string Socio2 { get; set; } = "";
     public string Clave2 { get; set; } = "";
     public string Ultimo { get; set; } = "";
+    public string AvisoMid { get; set; } = "";
+    public string AvisoUrl { get; set; } = "";
+    public string AvisoTipo { get; set; } = "";
 
     public const string Home = "https://www.realmadrid.com/es-ES";
     static readonly Regex UrlRe = new(@"https://www\.realmadrid\.com/\S*?/futbol/partidos/entradas/[a-z0-9-]+", RegexOptions.IgnoreCase);
@@ -114,6 +151,15 @@ class Config
         return m.Success ? m.Value : null;
     }
 
+    public static string Partido(string url)
+    {
+        int i = url.IndexOf("/entradas/", StringComparison.Ordinal);
+        string slug = Regex.Replace(i < 0 ? url : url[(i + 10)..], @"(-\d+)+$", "");
+        return string.Join(" ", slug.Split('-', StringSplitOptions.RemoveEmptyEntries).Select(p => char.ToUpper(p[0]) + p[1..]));
+    }
+
+    public static string Etiqueta(string tipo) => tipo == "publico" ? "Público en general" : "Socios no abonados";
+
     public List<string[]> Socios()
     {
         var l = new List<string[]>();
@@ -122,7 +168,8 @@ class Config
         return l;
     }
 
-    record Guardado(string Socio1, string Clave1, string Socio2, string Clave2, string Ultimo);
+    record Guardado(string Socio1, string Clave1, string Socio2, string Clave2, string Ultimo,
+                    string AvisoMid = "", string AvisoUrl = "", string AvisoTipo = "");
 
     public static Config Cargar()
     {
@@ -133,6 +180,7 @@ class Config
             var g = JsonSerializer.Deserialize<Guardado>(File.ReadAllText(Fichero));
             if (g == null) return c;
             c.Socio1 = g.Socio1 ?? ""; c.Socio2 = g.Socio2 ?? ""; c.Ultimo = g.Ultimo ?? "";
+            c.AvisoMid = g.AvisoMid ?? ""; c.AvisoUrl = g.AvisoUrl ?? ""; c.AvisoTipo = g.AvisoTipo ?? "";
             c.Clave1 = Descifrar(g.Clave1); c.Clave2 = Descifrar(g.Clave2);
         }
         catch { }
@@ -142,7 +190,7 @@ class Config
     public void Guardar()
     {
         Directory.CreateDirectory(Instalador.Carpeta);
-        var g = new Guardado(Socio1, Cifrar(Clave1), Socio2, Cifrar(Clave2), Ultimo);
+        var g = new Guardado(Socio1, Cifrar(Clave1), Socio2, Cifrar(Clave2), Ultimo, AvisoMid, AvisoUrl, AvisoTipo);
         File.WriteAllText(Fichero, JsonSerializer.Serialize(g, new JsonSerializerOptions { WriteIndented = true }));
     }
 
@@ -155,6 +203,28 @@ class Config
         try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(s), null, DataProtectionScope.CurrentUser)); }
         catch { return ""; }
     }
+}
+
+/// <summary>Navegador interno (WebView2) compartido por todas las ventanas, con la sesión guardada en este PC.</summary>
+static class Navegador
+{
+    static Task<CoreWebView2Environment> env;
+    public static Task<CoreWebView2Environment> Entorno() => env ??= CoreWebView2Environment.CreateAsync(null,
+        Path.Combine(Instalador.Carpeta, "navegador"),
+        // Que Telegram siga vivo aunque su ventana esté minimizada o tapada.
+        new CoreWebView2EnvironmentOptions("--disable-background-timer-throttling --disable-renderer-backgrounding " +
+                                           "--disable-backgrounding-occluded-windows --disable-features=CalculateNativeWinOcclusion"));
+
+    public static string Recurso(string nombre)
+    {
+        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream(nombre);
+        using var r = new StreamReader(s!, Encoding.UTF8);
+        return r.ReadToEnd();
+    }
+
+    public static void FaltaWebView2(Exception e) =>
+        MessageBox.Show("Falta el componente Microsoft Edge WebView2 en Windows. Instálalo desde\n" +
+                        "https://go.microsoft.com/fwlink/p/?LinkId=2124703\n\n(" + e.Message + ")", "EntradasRM");
 }
 
 static class Estilo
@@ -188,19 +258,25 @@ static class Estilo
     }
 }
 
-/// <summary>Pantalla principal: socios, enlace del partido y botón para entrar en la preventa.</summary>
+/// <summary>Pantalla principal: avisos de Telegram, socios, enlace del partido y botón para entrar en la preventa.</summary>
 class MainForm : Form
 {
     readonly Config cfg = Config.Cargar();
     readonly TextBox[] campos = new TextBox[4];
     readonly TextBox enlace = new();
+    readonly Label estadoTg = new(), avisoInfo = new();
+    readonly NotifyIcon bandeja = new();
+    readonly bool oculta;
+    TelegramForm telegram;
+    bool saliendo;
 
-    public MainForm(string urlInicial)
+    public MainForm(string urlInicial, bool oculta)
     {
+        this.oculta = oculta;
         Text = "EntradasRM";
         Icon = Estilo.Icono();
         Font = Estilo.Normal;
-        ClientSize = new Size(460, 640);
+        ClientSize = new Size(460, 760);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.White;
 
@@ -213,11 +289,27 @@ class MainForm : Form
         int ancho = ClientSize.Width - 40;
 
         Control Add(Control c) { c.Width = ancho; c.Margin = new Padding(0, 4, 0, 4); col.Controls.Add(c); return c; }
-        Label Texto(string s, Font f = null, Color? color = null) =>
-            (Label)Add(new Label { Text = s, AutoSize = false, Font = f ?? Estilo.Normal, ForeColor = color ?? Color.Black, Height = TextRenderer.MeasureText(s, f ?? Estilo.Normal, new Size(ancho, 0), TextFormatFlags.WordBreak).Height + 4 });
+        Label Texto(string s, Font f = null, Color? color = null, Label l = null)
+        {
+            l ??= new Label();
+            l.Text = s; l.AutoSize = false; l.Font = f ?? Estilo.Normal; l.ForeColor = color ?? Color.Black;
+            l.Height = TextRenderer.MeasureText(s, f ?? Estilo.Normal, new Size(ancho, 0), TextFormatFlags.WordBreak).Height + 4;
+            return (Label)Add(l);
+        }
 
         Texto("EntradasRM", new Font("Segoe UI", 18f, FontStyle.Bold), Estilo.AzulBoton);
-        Texto("Entra sola en la preventa, valida a los socios, pulsa «Continuar compra» y se para en la página de zonas y asientos. Los asientos y el pago los haces tú.");
+        Texto("Recoge sola el enlace del aviso de Telegram. Tú solo pulsas «ENTRAR EN LA PREVENTA»: entra, valida a los socios, " +
+              "pulsa «Continuar compra» y se para en zonas y asientos. Los asientos y el pago los haces tú.");
+
+        Texto("Avisos de Telegram", Estilo.Negrita);
+        Texto("La app vigila el chat de tu bot en una ventana de Telegram Web. La primera vez inicia sesión en ella con el código QR " +
+              "(Telegram del móvil → Ajustes → Dispositivos → Vincular dispositivo).");
+        Texto("⏳ Abriendo Telegram…", null, Estilo.Gris, estadoTg);
+        estadoTg.Height = 44;
+        var verTg = (Button)Add(Estilo.Boton("Ver / conectar Telegram", Estilo.Gris));
+        verTg.Click += (s, e) => telegram?.Mostrar();
+        var inicio = (CheckBox)Add(new CheckBox { Text = "Abrir EntradasRM al encender el PC (para no perder avisos)", Checked = Instalador.ArrancaConWindows, Height = 26 });
+        inicio.CheckedChanged += (s, e) => Instalador.ArrancarConWindows(inicio.Checked);
 
         Texto("Socios", Estilo.Negrita);
         string[] nombres = { "Nº socio 1", "Contraseña socio 1", "Nº socio 2", "Contraseña socio 2" };
@@ -230,13 +322,14 @@ class MainForm : Form
         var guardar = (Button)Add(Estilo.Boton("Guardar socios", Estilo.Gris));
         guardar.Click += (s, e) => { GuardarCampos(); MessageBox.Show("Socios guardados en este PC (contraseñas cifradas con tu usuario de Windows).", "EntradasRM"); };
 
-        Texto("1 · Inicia sesión (solo la primera vez)", Estilo.Negrita);
-        Texto("Inicia sesión con tu cuenta de socio de realmadrid.com. La sesión queda guardada en la app.");
+        Texto("Inicia sesión en realmadrid.com (solo la primera vez)", Estilo.Negrita);
         var login = (Button)Add(Estilo.Boton("Iniciar sesión en realmadrid.com", Estilo.Gris));
         login.Click += (s, e) => Abrir(Config.Home, false);
 
-        Texto("2 · Partido", Estilo.Negrita);
-        Texto("Copia en Telegram el enlace «🎟️ Comprar» del aviso y pégalo aquí.");
+        Texto("Partido", Estilo.Negrita);
+        Texto("El enlace del aviso se pone aquí solo. También puedes pegarlo a mano.");
+        Texto("", Estilo.Negrita, Estilo.AzulBoton, avisoInfo);
+        avisoInfo.Height = 24;
         enlace.PlaceholderText = "https://www.realmadrid.com/es-ES/futbol/partidos/entradas/…";
         enlace.Text = urlInicial ?? cfg.Ultimo;
         Add(enlace);
@@ -248,14 +341,88 @@ class MainForm : Form
         };
 
         var entrar = (Button)Add(Estilo.Boton("ENTRAR EN LA PREVENTA", Estilo.AzulBoton, 13f));
-        entrar.Click += (s, e) =>
-        {
-            var u = Config.BuscarUrl(enlace.Text);
-            if (u == null) { MessageBox.Show("Pega el enlace de la página de entradas del partido.", "EntradasRM"); return; }
-            Abrir(u, true);
-        };
+        entrar.Click += (s, e) => Entrar();
+        if (cfg.AvisoUrl != "") avisoInfo.Text = "Último aviso: " + Config.Partido(cfg.AvisoUrl) + " · " + Config.Etiqueta(cfg.AvisoTipo);
 
-        if (urlInicial != null) Shown += (s, e) => Abrir(urlInicial, true);
+        // Icono junto al reloj: la app sigue vigilando aunque cierres la ventana.
+        bandeja.Icon = Icon;
+        bandeja.Text = "EntradasRM · vigilando avisos";
+        bandeja.Visible = true;
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("Abrir EntradasRM", null, (s, e) => Mostrar());
+        menu.Items.Add("Ver Telegram", null, (s, e) => telegram?.Mostrar());
+        menu.Items.Add("Salir", null, (s, e) => { saliendo = true; Close(); });
+        bandeja.ContextMenuStrip = menu;
+        bandeja.DoubleClick += (s, e) => Mostrar();
+        bandeja.BalloonTipClicked += (s, e) => Entrar();
+
+        FormClosing += (s, e) =>
+        {
+            if (saliendo || e.CloseReason == CloseReason.WindowsShutDown) return;
+            e.Cancel = true;
+            Hide();
+            bandeja.ShowBalloonTip(4000, "EntradasRM sigue vigilando", "Está junto al reloj. Para cerrarla del todo: botón derecho → Salir.", ToolTipIcon.Info);
+        };
+        FormClosed += (s, e) => { bandeja.Visible = false; bandeja.Dispose(); };
+        Shown += (s, e) =>
+        {
+            telegram = new TelegramForm(this);
+            telegram.Arrancar();
+            if (urlInicial != null) Abrir(urlInicial, true);
+            if (oculta) BeginInvoke(new Action(Hide));
+        };
+    }
+
+    public void Mostrar()
+    {
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        TopMost = true; Activate(); TopMost = false;
+    }
+
+    /// <summary>Estado de la ventana de Telegram.</summary>
+    public void EstadoTelegram(string e)
+    {
+        (string t, Color c) = e switch
+        {
+            "ok" => ("✅ Vigilando el chat de @RMLuciferBot: el enlace del aviso se copiará solo.", Estilo.Verde),
+            "login" => ("⚠️ Inicia sesión en Telegram: pulsa «Ver / conectar Telegram» y escanea el QR.", Color.Firebrick),
+            "buscando" => ("⏳ Abriendo el chat del bot en Telegram…", Estilo.Gris),
+            _ => ("⏳ Abriendo Telegram…", Estilo.Gris),
+        };
+        estadoTg.Text = t; estadoTg.ForeColor = c;
+        if (e == "login" && !oculta) telegram?.Mostrar();
+    }
+
+    record Aviso(string enlace, long ts, string mid, string tipo);
+
+    /// <summary>Ha llegado el aviso «¡YA A LA VENTA…!»: se copia el enlace y se avisa con el botón.</summary>
+    public void AvisoRecibido(string json)
+    {
+        Aviso a;
+        try { a = JsonSerializer.Deserialize<Aviso>(json); } catch { return; }
+        if (a == null || Config.BuscarUrl(a.enlace) == null || a.mid == cfg.AvisoMid) return;
+        cfg.AvisoMid = a.mid; cfg.AvisoUrl = a.enlace; cfg.AvisoTipo = a.tipo == "publico" ? "publico" : "socios";
+        cfg.Ultimo = a.enlace;
+        cfg.Guardar();
+        enlace.Text = a.enlace;
+        string que = Config.Partido(a.enlace) + " · " + Config.Etiqueta(cfg.AvisoTipo);
+        avisoInfo.Text = "📩 Enlace del aviso: " + que;
+        Mostrar();
+        bandeja.ShowBalloonTip(15000, "🎟️ Enlace copiado en EntradasRM", que + "\nPulsa aquí o en «ENTRAR EN LA PREVENTA».", ToolTipIcon.Info);
+        Task.Run(() =>
+        {
+            try { for (int i = 0; i < 3; i++) { Console.Beep(1000, 200); Thread.Sleep(100); } }
+            catch { System.Media.SystemSounds.Exclamation.Play(); }
+        });
+    }
+
+    void Entrar()
+    {
+        Mostrar();
+        var u = Config.BuscarUrl(enlace.Text);
+        if (u == null) { MessageBox.Show("Aún no ha llegado ningún aviso: pega el enlace de la página de entradas del partido.", "EntradasRM"); return; }
+        Abrir(u, true);
     }
 
     void GuardarCampos()
@@ -268,9 +435,81 @@ class MainForm : Form
     void Abrir(string url, bool auto)
     {
         GuardarCampos();
-        if (auto && cfg.Socios().Count == 0) { MessageBox.Show("Pon al menos el socio 1 y su contraseña.", "EntradasRM"); return; }
+        bool publico = auto && url == cfg.AvisoUrl && cfg.AvisoTipo == "publico";
+        if (auto && !publico && cfg.Socios().Count == 0) { MessageBox.Show("Pon al menos el socio 1 y su contraseña.", "EntradasRM"); return; }
         if (auto) { cfg.Ultimo = url; cfg.Guardar(); }
-        new BrowserForm(url, auto, cfg).Show(this);
+        new BrowserForm(url, auto, publico, cfg).Show(this);
+    }
+}
+
+/// <summary>Ventana de Telegram Web: vigila el chat del bot y pasa el enlace del aviso a la app.</summary>
+class TelegramForm : Form
+{
+    const string Url = "https://web.telegram.org/k/#@RMLuciferBot";
+    readonly WebView2 web = new() { Dock = DockStyle.Fill };
+    readonly MainForm app;
+    readonly System.Windows.Forms.Timer vigia = new() { Interval = 60000 };
+    bool cerrar;
+
+    public TelegramForm(MainForm app)
+    {
+        this.app = app;
+        Text = "EntradasRM · Telegram (no la cierres: vigila los avisos)";
+        Icon = Estilo.Icono();
+        ClientSize = new Size(900, 720);
+        ShowInTaskbar = false;
+        Controls.Add(web);
+        FormClosing += (s, e) => { if (!cerrar && e.CloseReason == CloseReason.UserClosing) { e.Cancel = true; WindowState = FormWindowState.Minimized; Hide(); } };
+        app.FormClosed += (s, e) => { cerrar = true; Close(); };
+    }
+
+    public void Mostrar()
+    {
+        ShowInTaskbar = true;
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    /// <summary>Crea la ventana (escondida) y carga Telegram Web.</summary>
+    public async void Arrancar()
+    {
+        // La ventana tiene que existir para que funcione el navegador, pero no estorba: queda minimizada y oculta.
+        WindowState = FormWindowState.Minimized;
+        Show();
+        Hide();
+        try
+        {
+            await web.EnsureCoreWebView2Async(await Navegador.Entorno());
+        }
+        catch (Exception e) { Navegador.FaltaWebView2(e); return; }
+        var cw = web.CoreWebView2;
+        cw.Settings.IsStatusBarEnabled = false;
+        await cw.AddScriptToExecuteOnDocumentCreatedAsync(Navegador.Recurso("telegram.js"));
+        cw.WebMessageReceived += (s, e) =>
+        {
+            string m = e.TryGetWebMessageAsString() ?? "";
+            if (m.StartsWith("tg:")) app.EstadoTelegram(m[3..]);
+            else if (m.StartsWith("aviso:")) app.AvisoRecibido(m[6..]);
+        };
+        cw.NewWindowRequested += (s, e) =>
+        {
+            e.Handled = true;   // los enlaces del chat se abren en tu navegador normal
+            try { Process.Start(new ProcessStartInfo(e.Uri) { UseShellExecute = true }); } catch { }
+        };
+        cw.ProcessFailed += (s, e) => { try { cw.Reload(); } catch { } };
+        cw.Navigate(Url);
+        // Si Telegram Web se queda colgado, se recarga solo.
+        vigia.Tick += async (s, e) =>
+        {
+            try
+            {
+                string r = await cw.ExecuteScriptAsync("window.__entradasRM ? 1 : 0");
+                if (r != "1") cw.Navigate(Url);
+            }
+            catch { }
+        };
+        vigia.Start();
     }
 }
 
@@ -286,14 +525,14 @@ class BrowserForm : Form
     readonly string url;
     readonly Config cfg;
     readonly string script;
-    bool auto, listo, cargando, ocupado;
+    bool auto, listo, cargando, ocupado, publico;
     int validados;
     long t0 = -1, ultimaCarga;
 
-    public BrowserForm(string url, bool auto, Config cfg)
+    public BrowserForm(string url, bool auto, bool publico, Config cfg)
     {
-        this.url = url; this.auto = auto; this.cfg = cfg;
-        script = LeerScript();
+        this.url = url; this.auto = auto; this.publico = publico; this.cfg = cfg;
+        script = Navegador.Recurso("auto.js");
         Text = "EntradasRM · Preventa";
         Icon = Estilo.Icono();
         WindowState = FormWindowState.Maximized;
@@ -312,24 +551,15 @@ class BrowserForm : Form
         Load += async (s, e) => await Iniciar();
     }
 
-    static string LeerScript()
-    {
-        using var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("auto.js");
-        using var r = new StreamReader(s!, Encoding.UTF8);
-        return r.ReadToEnd();
-    }
-
     async Task Iniciar()
     {
         try
         {
-            var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Instalador.Carpeta, "navegador"));
-            await web.EnsureCoreWebView2Async(env);
+            await web.EnsureCoreWebView2Async(await Navegador.Entorno());
         }
         catch (Exception e)
         {
-            MessageBox.Show("Falta el componente Microsoft Edge WebView2 en Windows. Instálalo desde\n" +
-                            "https://go.microsoft.com/fwlink/p/?LinkId=2124703\n\n(" + e.Message + ")", "EntradasRM");
+            Navegador.FaltaWebView2(e);
             Close();
             return;
         }
@@ -350,7 +580,7 @@ class BrowserForm : Form
         if (auto) timer.Start();
     }
 
-    string CfgJson() => JsonSerializer.Serialize(new { socios = cfg.Socios(), validados, t0 = t0 >= 0 ? 1 : 0 });
+    string CfgJson() => JsonSerializer.Serialize(new { socios = cfg.Socios(), validados, t0 = t0 >= 0 ? 1 : 0, publico });
 
     async Task Tick()
     {
@@ -370,7 +600,7 @@ class BrowserForm : Form
         switch (r)
         {
             case "sinboton":
-                Poner("⏳ Esperando el botón «Preventa Socios»… (recargo cada 4 s)", false);
+                Poner("⏳ Esperando a que abra la venta… (recargo cada 4 s)", false);
                 if (!cargando && reloj.ElapsedMilliseconds - ultimaCarga > RecargaMs) { cargando = true; web.CoreWebView2.Reload(); }
                 break;
             case "nosesion": Poner("🔑 No hay sesión: inicia sesión aquí mismo y sigo yo", false); break;

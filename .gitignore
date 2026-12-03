@@ -6,3 +6,6 @@ android/local.properties
 *.jks
 .env
 extension/dist/
+windows/EntradasRM/bin/
+windows/EntradasRM/obj/Release/
+windows/EntradasRM/obj/Debug/

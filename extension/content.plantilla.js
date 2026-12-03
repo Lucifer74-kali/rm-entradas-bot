@@ -44,9 +44,10 @@
       if (listo) return;
       listo = true;
       const seg = activo && activo.t0 ? ` en ${((Date.now() - activo.t0) / 1000).toFixed(1)} s` : "";
+      const pub = activo && activo.publico;
       chrome.storage.local.remove("activo");
       activo = null;
-      poner("✅ Socios validados" + seg + ". ELIGE TÚ ZONA Y ASIENTOS", true);
+      poner((pub ? "✅ Ya estás en la venta" : "✅ Socios validados" + seg) + ". ELIGE TÚ ZONA Y ASIENTOS", true);
       pitar();
       setTimeout(quitarBarra, 20000);
     },
@@ -69,6 +70,8 @@
     cola: "🚶 En la cola. Cuando sea tu turno valido a los socios.",
     verificacion: "🛡️ Esperando la verificación de la web: si sale la casilla, márcala tú",
     sinmas: "✅ Todos los socios validados: paso a zonas y asientos…",
+    sinventa: "⏳ Esperando a que abra la venta… (recargo cada 4 s)",
+    bloqueado: "🛡️ La web ha bloqueado la conexión: espera un poco y recarga",
   };
 
   function tick() {
@@ -79,7 +82,7 @@
       const r = AUTO(cfg());
       if (TEXTOS[r]) poner(TEXTOS[r], false);
       else if (/^(validando|socio\d|mas)$/.test(r)) poner(`🔐 Validando socios (${activo.validados || 0}/${Math.max(cfg().socios.length, 1)})…`, false);
-      if (r === "sinboton" && Date.now() - cargadaEn > RECARGA_MS) location.reload();
+      if ((r === "sinboton" || r === "sinventa") && Date.now() - cargadaEn > RECARGA_MS) location.reload();
     } catch (e) { /* la página cambia mientras miramos */ }
     ocupado = false;
   }

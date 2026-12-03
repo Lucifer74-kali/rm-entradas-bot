@@ -248,8 +248,31 @@ def socio_sales(match):
         s["start"] = s["start"] or parse_dt(slot.get("startDateTime"))
         s["end"] = parse_dt(slot.get("endDateTime")) or s["end"]
         s["discount"] = s["discount"] or slot.get("discount")
-        s["link"] = (slot.get("ticketLink") or {}).get("url") or s["link"]
+        url = (slot.get("ticketLink") or {}).get("url")
+        if url:
+            s["link"] = url
+            s["securized"] = bool(slot.get("securized"))  # True = el club crea un enlace personal al pulsar
     return [s for s in sales.values() if s["start"]]
+
+
+def tipo_venta(s):
+    return "publico" if s["key"] == "generalPublicCollective" else "socios"
+
+
+def enlace_compra(m, s):
+    """Enlace «Comprar» que corresponde a ESTA venta de ESTE partido.
+
+    - Venta con enlace directo de compra publicado por el club (público en general):
+      https://tickets.realmadrid.com/realmadrid_futbol/select/<id del partido>
+    - Preventa de socios: el club crea un enlace personal para cada socio al pulsar «Preventa Socios»
+      con la sesión iniciada, así que va la página del partido marcada con ?venta=socios (EntradasRM
+      pulsa ese botón sola).
+    """
+    link = s.get("link") or ""
+    if link.startswith("https://tickets.realmadrid.com/") and not s.get("securized") \
+            and "verify-access" not in link:
+        return link
+    return f"{m['url']}?venta={tipo_venta(s)}"
 
 
 def get_ticket_news():
@@ -304,7 +327,7 @@ def send(text, dry_run=False):
 def match_header(m):
     where = "🏟️ Bernabéu" if m["home"] else "✈️ Fuera"
     k = fmt_dt(m["kickoff"]) if m["kickoff"] else "fecha por confirmar"
-    return (f"<b>{esc(m['name'])}</b>\n{esc(m['competition'])} · {where}"
+    return (f"⚽ <b>{esc(m['name'])}</b>\n{esc(m['competition'])} · {where}"
             f"{' (' + esc(m['venue']) + ')' if m['venue'] else ''}\nPartido: {k}")
 
 
@@ -337,7 +360,7 @@ def aviso_previo(m, s, now):
     mins = max(1, round((s["start"] - now).total_seconds() / 60))
     return (f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n"
             f"⏰ Abre en {mins} min\n\n"
-            f"{match_header(m)}\n\n{sale_line(s)}\n\n🎟️ Comprar: {m['url']}")
+            f"{match_header(m)}\n\n{sale_line(s)}\n\n🎟️ Comprar: {enlace_compra(m, s)}")
 
 
 def check(dry_run=False, now=None):
@@ -381,7 +404,7 @@ def check(dry_run=False, now=None):
                 notified.add(k_rem)
                 fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] else ""
                 messages.append(f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n\n{match_header(m)}{fin}\n\n"
-                                f"🎟️ Comprar: {m['url']}")
+                                f"🎟️ Comprar: {enlace_compra(m, s)}")
 
         # 4) Partidos fuera: cualquier info de entradas nueva
         if not m["home"]:
@@ -486,7 +509,7 @@ def reenviar(tipo, dry_run=False):
                 fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] else ""
                 msg = (f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n"
                        f"🔁 Reenvío del aviso para probar EntradasRM\n\n{match_header(m)}\n\n"
-                       f"{sale_line(s)}{fin}\n\n🎟️ Comprar: {m['url']}")
+                       f"{sale_line(s)}{fin}\n\n🎟️ Comprar: {enlace_compra(m, s)}")
                 return send(msg, dry_run=dry_run)
     log("No hay ninguna venta de ese tipo en los próximos partidos")
     return False

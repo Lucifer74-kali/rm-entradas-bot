@@ -18,16 +18,15 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Pantalla principal: socios, enlace del partido y botón para entrar en la preventa. */
 public class MainActivity extends Activity {
-    static final Pattern URL = Pattern.compile("https://www\\.realmadrid\\.com/\\S*?/futbol/partidos/entradas/[a-z0-9-]+");
+    static final Pattern URL = Prefs.URL;
 
     private EditText[] campos;
     private EditText enlace;
-    private TextView estadoAvisos, avisoInfo;
+    private TextView estadoAvisos, avisoInfo, estadoBateria;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -55,6 +54,11 @@ public class MainActivity extends Activity {
         Button permiso = boton("Permitir leer los avisos de Telegram", "#555555");
         permiso.setOnClickListener(v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         col.addView(permiso);
+        estadoBateria = texto("");
+        col.addView(estadoBateria);
+        Button bateria = boton("Funcionar siempre (sin ahorro de batería)", "#555555");
+        bateria.setOnClickListener(v -> pedirSinAhorro());
+        col.addView(bateria);
 
         col.addView(titulo("Socios"));
         String[] claves = {"socio1", "clave1", "socio2", "clave2"};
@@ -87,7 +91,7 @@ public class MainActivity extends Activity {
         avisoInfo.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(avisoInfo);
         enlace = new EditText(this);
-        enlace.setHint("https://www.realmadrid.com/es-ES/futbol/partidos/entradas/…");
+        enlace.setHint("Enlace «Comprar» del aviso");
         enlace.setSingleLine(true);
         enlace.setInputType(InputType.TYPE_TEXT_VARIATION_URI);
         enlace.setText(Prefs.s(this, "ultimo"));
@@ -124,11 +128,17 @@ public class MainActivity extends Activity {
         estadoAvisos.setText(on ? "✅ Activado: el enlace del aviso se copiará solo." + extra
                 : "⚠️ Desactivado: pulsa el botón y activa EntradasRM en la lista.");
         estadoAvisos.setTextColor(Color.parseColor(on ? "#1E8E3E" : "#B3261E"));
+        boolean sinAhorro = sinAhorroBateria();
+        estadoBateria.setText(sinAhorro ? "✅ Funciona las 24 h: Android no la duerme para ahorrar batería."
+                : "⚠️ Android puede dormir la app para ahorrar batería y perder avisos: pulsa el botón y elige «Permitir».");
+        estadoBateria.setTextColor(Color.parseColor(sinAhorro ? "#1E8E3E" : "#B3261E"));
         String url = Prefs.s(this, "aviso_url");
         if (!url.isEmpty()) {
             boolean usado = Prefs.get(this).getBoolean("aviso_usado", false);
             if (!usado) enlace.setText(url);
-            avisoInfo.setText((usado ? "Último aviso: " : "📩 Enlace del aviso: ") + AvisoListener.partido(url)
+            String nombre = Prefs.s(this, "aviso_partido");
+            avisoInfo.setText((usado ? "Último aviso: " : "📩 Enlace del aviso: ")
+                    + (nombre.isEmpty() ? AvisoListener.partido(url) : nombre)
                     + " · " + AvisoListener.etiqueta(Prefs.s(this, "aviso_tipo")));
         }
     }
@@ -144,14 +154,10 @@ public class MainActivity extends Activity {
         if (i == null || !Intent.ACTION_SEND.equals(i.getAction())) return;
         String u = buscarUrl(i.getStringExtra(Intent.EXTRA_TEXT));
         if (u != null) abrir(u, true);
-        else Toast.makeText(this, "Ese enlace no es de un partido de realmadrid.com", Toast.LENGTH_LONG).show();
+        else Toast.makeText(this, "Ese enlace no es de una venta del Real Madrid", Toast.LENGTH_LONG).show();
     }
 
-    static String buscarUrl(String s) {
-        if (s == null) return null;
-        Matcher m = URL.matcher(s);
-        return m.find() ? m.group() : null;
-    }
+    static String buscarUrl(String s) { return Prefs.buscarUrl(s); }
 
     private void pegar() {
         ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
@@ -173,7 +179,8 @@ public class MainActivity extends Activity {
     private void abrir(String url, boolean auto) {
         guardar();
         if (auto) Prefs.get(this).edit().putString("ultimo", url).apply();
-        boolean publico = auto && url.equals(Prefs.s(this, "aviso_url")) && "publico".equals(Prefs.s(this, "aviso_tipo"));
+        boolean publico = auto && (Prefs.esPublico(url)
+                || (url.equals(Prefs.s(this, "aviso_url")) && "publico".equals(Prefs.s(this, "aviso_tipo"))));
         if (auto && !publico && Prefs.socios(this) == 0) {
             Toast.makeText(this, "Pon al menos el socio 1 y su contraseña", Toast.LENGTH_LONG).show();
             return;
@@ -183,6 +190,22 @@ public class MainActivity extends Activity {
         i.putExtra("auto", auto);
         i.putExtra("publico", publico);
         startActivity(i);
+    }
+
+    private boolean sinAhorroBateria() {
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    /** Pide a Android que no duerma la app (así lee los avisos de Telegram a cualquier hora). */
+    private void pedirSinAhorro() {
+        if (sinAhorroBateria()) { Toast.makeText(this, "Ya está: funciona las 24 h", Toast.LENGTH_SHORT).show(); return; }
+        try {
+            startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) {
+            startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+        }
     }
 
     private TextView titulo(String s) {

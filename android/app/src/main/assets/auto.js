@@ -55,6 +55,25 @@
   }
   if (host !== 'tickets.realmadrid.com') return 'otro';
 
+  // Venta a público en general: el aviso trae el enlace directo de compra del partido
+  // (tickets.realmadrid.com/…/select/<id>). No hay socios que validar: en cuanto se ve la página
+  // de compra, se avisa para que elijas tú zona y asientos.
+  if (cfg.publico) {
+    var cuerpo = (document.body && document.body.innerText) || '';
+    if (/just a moment|un momento/i.test(document.title)) return 'verificacion';
+    if (/access blocked|acceso bloqueado/i.test(document.title)) return 'bloqueado';
+    var seguir = botones(/continuar compra|seguir comprando/i)[0];
+    if (seguir) {
+      if (now - S.contAt > 4000) { S.contAt = now; seguir.click(); }
+      return 'continuar';
+    }
+    if (document.readyState !== 'complete') return 'cargando';
+    if (cuerpo.length < 1500 && /no (est[aá]n?|se encuentra) disponible|a[uú]n no|todav[ií]a no|pr[oó]ximamente|no est[aá] a la venta|fuera de (plazo|fecha)|evento no (encontrado|disponible)/i.test(cuerpo))
+      return 'sinventa';  // aún no ha abierto: la app recarga cada 4 s
+    if (/\/select\//.test(location.pathname) && cuerpo.length > 200) { RM.listo(); return 'zonas'; }
+    return 'mirando';
+  }
+
   var m = (document.body.innerText || '').match(/\b([1-4])\s*\/\s*4\b/);
   var val = Math.max(cfg.validados, m ? parseInt(m[1], 10) : 0);
   var objetivo = Math.max(cfg.socios.length, 1);

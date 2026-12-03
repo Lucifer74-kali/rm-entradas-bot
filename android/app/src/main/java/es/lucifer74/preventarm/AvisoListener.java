@@ -4,6 +4,7 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Build;
@@ -25,7 +26,15 @@ public class AvisoListener extends NotificationListenerService {
     static final int ID_NOTIF = 74;
     static final Pattern AVISO = Pattern.compile("YA A LA VENTA para\\s+(Socios no abonados|P[uú]blico en general)",
             Pattern.CASE_INSENSITIVE);
+    static final Pattern NOMBRE = Pattern.compile("⚽\\s*([^\\n]+)");
     private static final long DUPLICADO_MS = 3 * 3600 * 1000L;
+
+    /** Si Android desconecta el lector de avisos (ahorro de energía, actualización…), se vuelve a conectar. */
+    @Override
+    public void onListenerDisconnected() {
+        super.onListenerDisconnected();
+        try { requestRebind(new ComponentName(this, AvisoListener.class)); } catch (Exception ignored) { }
+    }
 
     @Override
     public void onNotificationPosted(StatusBarNotification sbn) {
@@ -34,10 +43,12 @@ public class AvisoListener extends NotificationListenerService {
         if (telegram) Prefs.get(this).edit().putLong("visto_ts", System.currentTimeMillis()).apply();
         String texto = textos(sbn.getNotification());
         Matcher m = AVISO.matcher(texto);
-        String url = MainActivity.buscarUrl(texto);
+        String url = Prefs.buscarUrl(texto);
         if (!m.find() || url == null) return;
 
         String tipo = m.group(1).toLowerCase().startsWith("p") ? "publico" : "socios";
+        Matcher n = NOMBRE.matcher(texto);
+        String nombre = n.find() ? n.group(1).trim() : partido(url);
         String clave = url + "|" + tipo;
         long ahora = System.currentTimeMillis();
         if (clave.equals(Prefs.s(this, "aviso_clave")) && ahora - Prefs.get(this).getLong("aviso_ts", 0) < DUPLICADO_MS) return;
@@ -46,11 +57,12 @@ public class AvisoListener extends NotificationListenerService {
                 .putString("aviso_clave", clave)
                 .putString("aviso_url", url)
                 .putString("aviso_tipo", tipo)
+                .putString("aviso_partido", nombre)
                 .putLong("aviso_ts", ahora)
                 .putBoolean("aviso_usado", false)
                 .putString("ultimo", url)
                 .apply();
-        notificar(this, url, tipo);
+        notificar(this, url, tipo, nombre);
     }
 
     /** Junta todo el texto de la notificación (Telegram usa el estilo de mensajes). */
@@ -75,7 +87,9 @@ public class AvisoListener extends NotificationListenerService {
     }
 
     static String partido(String url) {
-        String s = url.substring(url.indexOf("/entradas/") + 10).replaceAll("(-\\d+)+$", "");
+        int i = url.indexOf("/entradas/");
+        if (i < 0) return "Partido";  // enlace directo de compra (tickets.realmadrid.com): sin nombre en la URL
+        String s = url.substring(i + 10).replaceAll("\\?.*$", "").replaceAll("(-\\d+)+$", "");
         StringBuilder sb = new StringBuilder();
         for (String p : s.split("-")) {
             if (p.isEmpty()) continue;
@@ -96,12 +110,12 @@ public class AvisoListener extends NotificationListenerService {
     }
 
     /** Notificación con el botón «ENTRAR EN LA PREVENTA» (abre el partido y arranca el automático). */
-    static void notificar(Context c, String url, String tipo) {
+    static void notificar(Context c, String url, String tipo, String nombre) {
         crearCanal(c);
         int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
 
         Intent entrar = new Intent(c, BrowserActivity.class)
-                .putExtra("url", url).putExtra("auto", true).putExtra("publico", "publico".equals(tipo))
+                .putExtra("url", url).putExtra("auto", true).putExtra("publico", "publico".equals(tipo) || Prefs.esPublico(url))
                 .putExtra("desdeAviso", true)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent piEntrar = PendingIntent.getActivity(c, 1, entrar, fl);
@@ -111,7 +125,7 @@ public class AvisoListener extends NotificationListenerService {
         Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CANAL) : new Notification.Builder(c);
         b.setSmallIcon(R.drawable.ic_launcher)
                 .setContentTitle("🎟️ Enlace copiado en EntradasRM")
-                .setContentText(partido(url) + " · " + etiqueta(tipo))
+                .setContentText(nombre + " · " + etiqueta(tipo))
                 .setContentIntent(piApp)
                 .setAutoCancel(true)
                 .setCategory(Notification.CATEGORY_EVENT)

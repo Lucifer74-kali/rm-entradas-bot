@@ -4,7 +4,7 @@ chrome.runtime.onMessage.addListener((m) => {
     chrome.action.setBadgeBackgroundColor({ color: "#1E8E3E" });
     chrome.action.setBadgeText({ text: "1" });
   }
-  if (m && m.tipo === "abrir" && /^https:\/\/www\.realmadrid\.com\//.test(m.url || "")) {
+  if (m && m.tipo === "abrir" && /^https:\/\/(www|tickets)\.realmadrid\.com\//.test(m.url || "")) {
     chrome.action.setBadgeText({ text: "" });
     chrome.tabs.create({ url: m.url, active: true });
   }

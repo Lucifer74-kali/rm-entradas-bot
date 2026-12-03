@@ -1,6 +1,8 @@
 // Ventana de la extensión: guardar socios y activar/parar el automático.
 const CAMPOS = ["socio1", "clave1", "socio2", "clave2"];
-const PAGINA_PARTIDO = /^https:\/\/www\.realmadrid\.com\/\S*\/futbol\/partidos\/entradas\/[a-z0-9-]+/i;
+const PAGINA_PARTIDO = /^https:\/\/(?:www\.realmadrid\.com\/\S*?\/futbol\/partidos\/entradas\/[a-z0-9-]+(?:\?venta=[a-z]+)?|tickets\.realmadrid\.com\/[^\s<>"']+)/i;
+// Enlace de la venta a público en general (no hace falta validar socios)
+const esPublico = (u) => /venta=publico/.test(u || "") || (/^https:\/\/tickets\.realmadrid\.com\//.test(u || "") && !/verify-access/.test(u));
 const $ = (id) => document.getElementById(id);
 const estado = (t) => { $("estado").textContent = t; };
 let aviso = null;
@@ -30,7 +32,7 @@ $("guardar").onclick = () => {
 $("activar").onclick = async () => {
   const s = leer();
   const enlace = ($("enlace").value.trim().match(PAGINA_PARTIDO) || [])[0];
-  const publico = !!(aviso && aviso.enlace === enlace && aviso.tipo === "publico");
+  const publico = esPublico(enlace) || !!(aviso && aviso.enlace === enlace && aviso.tipo === "publico");
   if (!publico && (!s.socio1 || !s.clave1)) { estado("Pon al menos el socio 1 y su contraseña."); return; }
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const url = enlace || (tab && PAGINA_PARTIDO.test(tab.url || "") ? tab.url : null);

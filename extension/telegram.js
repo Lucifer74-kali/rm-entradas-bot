@@ -5,7 +5,8 @@
 // una pestaña nueva y la extensión sigue sola (cola, socios, «Continuar compra») hasta zonas y asientos.
 (function () {
   const AVISO = /YA A LA VENTA para\s+(Socios no abonados|P[uú]blico en general)/i;
-  const ENLACE = /^https:\/\/www\.realmadrid\.com\/[^\s]*\/futbol\/partidos\/entradas\/[a-z0-9-]+/i;
+  // Socios no abonados: página del partido (?venta=socios). Público en general: enlace directo de compra.
+  const ENLACE = /https:\/\/(?:www\.realmadrid\.com\/\S*?\/futbol\/partidos\/entradas\/[a-z0-9-]+(?:\?venta=[a-z]+)?|tickets\.realmadrid\.com\/[^\s<>"']+)/i;
   const VALIDO_MS = 3 * 3600 * 1000;  // avisos de las últimas 3 horas (llegan 15 min antes de la venta)
 
   let ultimoMid = null, panel = null;
@@ -14,7 +15,8 @@
     const ts = parseInt(bubble.getAttribute("data-timestamp") || "0", 10) * 1000;
     if (!ts || Date.now() - ts > VALIDO_MS) return null;
     const msg = bubble.querySelector(".message") || bubble;
-    const texto = (msg.innerText || "").replace(/\s+/g, " ");
+    const crudo = msg.innerText || "";
+    const texto = crudo.replace(/\s+/g, " ");
     const m = texto.match(AVISO);
     if (!m) return null;
     let enlace = null;
@@ -22,10 +24,13 @@
       const r = (a.href || "").match(ENLACE);
       if (r) { enlace = r[0]; break; }
     }
-    if (!enlace) { const r = texto.match(/https:\/\/www\.realmadrid\.com\/\S*?\/futbol\/partidos\/entradas\/[a-z0-9-]+/i); enlace = r && r[0]; }
+    if (!enlace) { const r = texto.match(ENLACE); enlace = r && r[0]; }
     if (!enlace) return null;
-    const partido = enlace.split("/entradas/")[1].replace(/(-\d+)+$/, "").split("-")
-      .map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ");
+    const nom = crudo.match(/⚽\s*([^\n]+)/);
+    const partido = nom ? nom[1].trim() : enlace.includes("/entradas/")
+      ? enlace.split("/entradas/")[1].replace(/\?.*$/, "").replace(/(-\d+)+$/, "").split("-")
+          .map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ")
+      : "Partido";
     const publico = /p[uú]blico/i.test(m[1]);
     return {
       enlace, partido, ts,
@@ -80,7 +85,7 @@
   function entrar(av) {
     const estado = panel && panel.querySelector("[data-s]");
     chrome.storage.local.get("socios", ({ socios = {} }) => {
-      if (av.tipo === "socios" && (!socios.socio1 || !socios.clave1)) {
+      if (av.tipo === "socios" && (!socios.socio1 || !socios.clave1)) {  // en público en general no hace falta
         if (estado) estado.textContent = "Guarda antes tus socios en la extensión (icono EntradasRM).";
         return;
       }

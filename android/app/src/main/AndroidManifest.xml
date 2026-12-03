@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Para pedir que Android no duerma la app y lea los avisos las 24 h -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- allowBackup=false: las contraseñas de los socios no salen del móvil (ni a copias en la nube) -->
     <application
@@ -35,6 +37,14 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="www.realmadrid.com"
                     android:pathPattern="/.*/futbol/partidos/entradas/.*" />
+            </intent-filter>
+            <!-- Enlace directo de compra de la venta a público en general -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="tickets.realmadrid.com"
+                    android:pathPattern="/.*/select/.*" />
             </intent-filter>
         </activity>
 

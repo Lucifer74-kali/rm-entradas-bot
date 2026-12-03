@@ -1,4 +1,7 @@
 // EntradasRM para Windows.
+// Recoge sola el enlace «Comprar» del aviso «¡YA A LA VENTA…!» del bot de Telegram: en la preventa de
+// Socios no abonados es la página del partido (?venta=socios) y en la venta a Público en general es el
+// enlace directo de compra de ese partido (tickets.realmadrid.com/…/select/<id>).
 // Recoge sola el enlace del aviso «¡YA A LA VENTA…!» del bot de Telegram (vigila el chat del bot en una
 // ventana de Telegram Web dentro de la app) y te avisa junto al reloj con el botón «ENTRAR EN LA PREVENTA».
 // Igual que la app Android: entra en la preventa del partido, valida a los socios guardados,
@@ -62,9 +65,12 @@ static class Instalador
             Directory.CreateDirectory(Carpeta);
             foreach (var p in Process.GetProcessesByName("EntradasRM"))
                 if (p.Id != Environment.ProcessId) { try { p.Kill(); p.WaitForExit(3000); } catch { } }
+            bool nueva = !File.Exists(ExeInstalado);
             File.Copy(actual, ExeInstalado, true);
             CrearAccesos(ExeInstalado);
-            MessageBox.Show("EntradasRM se ha instalado.\n\nTienes el acceso directo «EntradasRM» en el escritorio y en el menú Inicio.",
+            if (nueva) ArrancarConWindows(true);  // 24 h: se abre sola (junto al reloj) al encender el PC
+            MessageBox.Show("EntradasRM se ha instalado.\n\nTienes el acceso directo «EntradasRM» en el escritorio y en el menú Inicio. " +
+                "Se abre sola al encender el PC y vigila los avisos las 24 horas desde el icono junto al reloj.",
                 "EntradasRM", MessageBoxButtons.OK, MessageBoxIcon.Information);
             Process.Start(new ProcessStartInfo(ExeInstalado, string.Join(" ", args.Select(a => "\"" + a + "\""))) { UseShellExecute = true });
             return true;
@@ -139,9 +145,12 @@ class Config
     public string AvisoMid { get; set; } = "";
     public string AvisoUrl { get; set; } = "";
     public string AvisoTipo { get; set; } = "";
+    public string AvisoPartido { get; set; } = "";
+    public bool NoSuspender { get; set; } = true;
 
     public const string Home = "https://www.realmadrid.com/es-ES";
-    static readonly Regex UrlRe = new(@"https://www\.realmadrid\.com/\S*?/futbol/partidos/entradas/[a-z0-9-]+", RegexOptions.IgnoreCase);
+    // Socios no abonados: página del partido (?venta=socios). Público en general: enlace directo de compra.
+    static readonly Regex UrlRe = new(@"https://(?:www\.realmadrid\.com/\S*?/futbol/partidos/entradas/[a-z0-9-]+(?:\?venta=[a-z]+)?|tickets\.realmadrid\.com/[^\s<>""']+)", RegexOptions.IgnoreCase);
     static string Fichero => Path.Combine(Instalador.Carpeta, "config.json");
 
     public static string BuscarUrl(string s)
@@ -151,10 +160,15 @@ class Config
         return m.Success ? m.Value : null;
     }
 
+    /// <summary>¿Enlace de la venta a público en general? (no hace falta validar socios)</summary>
+    public static bool EsPublico(string url) => url != null && (url.Contains("venta=publico") ||
+        (url.StartsWith("https://tickets.realmadrid.com/", StringComparison.OrdinalIgnoreCase) && !url.Contains("verify-access")));
+
     public static string Partido(string url)
     {
         int i = url.IndexOf("/entradas/", StringComparison.Ordinal);
-        string slug = Regex.Replace(i < 0 ? url : url[(i + 10)..], @"(-\d+)+$", "");
+        if (i < 0) return "Partido";  // enlace directo de compra: sin nombre en la URL
+        string slug = Regex.Replace(Regex.Replace(url[(i + 10)..], @"\?.*$", ""), @"(-\d+)+$", "");
         return string.Join(" ", slug.Split('-', StringSplitOptions.RemoveEmptyEntries).Select(p => char.ToUpper(p[0]) + p[1..]));
     }
 
@@ -169,7 +183,8 @@ class Config
     }
 
     record Guardado(string Socio1, string Clave1, string Socio2, string Clave2, string Ultimo,
-                    string AvisoMid = "", string AvisoUrl = "", string AvisoTipo = "");
+                    string AvisoMid = "", string AvisoUrl = "", string AvisoTipo = "", string AvisoPartido = "",
+                    bool NoSuspender = true);
 
     public static Config Cargar()
     {
@@ -181,6 +196,7 @@ class Config
             if (g == null) return c;
             c.Socio1 = g.Socio1 ?? ""; c.Socio2 = g.Socio2 ?? ""; c.Ultimo = g.Ultimo ?? "";
             c.AvisoMid = g.AvisoMid ?? ""; c.AvisoUrl = g.AvisoUrl ?? ""; c.AvisoTipo = g.AvisoTipo ?? "";
+            c.AvisoPartido = g.AvisoPartido ?? ""; c.NoSuspender = g.NoSuspender;
             c.Clave1 = Descifrar(g.Clave1); c.Clave2 = Descifrar(g.Clave2);
         }
         catch { }
@@ -190,7 +206,8 @@ class Config
     public void Guardar()
     {
         Directory.CreateDirectory(Instalador.Carpeta);
-        var g = new Guardado(Socio1, Cifrar(Clave1), Socio2, Cifrar(Clave2), Ultimo, AvisoMid, AvisoUrl, AvisoTipo);
+        var g = new Guardado(Socio1, Cifrar(Clave1), Socio2, Cifrar(Clave2), Ultimo, AvisoMid, AvisoUrl, AvisoTipo,
+                             AvisoPartido, NoSuspender);
         File.WriteAllText(Fichero, JsonSerializer.Serialize(g, new JsonSerializerOptions { WriteIndented = true }));
     }
 
@@ -225,6 +242,14 @@ static class Navegador
     public static void FaltaWebView2(Exception e) =>
         MessageBox.Show("Falta el componente Microsoft Edge WebView2 en Windows. Instálalo desde\n" +
                         "https://go.microsoft.com/fwlink/p/?LinkId=2124703\n\n(" + e.Message + ")", "EntradasRM");
+}
+
+/// <summary>Que Windows no suspenda el PC mientras EntradasRM está abierta (la pantalla sí puede apagarse).</summary>
+static class SinSuspender
+{
+    [DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);
+    const uint ES_CONTINUOUS = 0x80000000, ES_SYSTEM_REQUIRED = 0x00000001;
+    public static void Poner(bool si) { try { SetThreadExecutionState(si ? ES_CONTINUOUS | ES_SYSTEM_REQUIRED : ES_CONTINUOUS); } catch { } }
 }
 
 static class Estilo
@@ -310,6 +335,9 @@ class MainForm : Form
         verTg.Click += (s, e) => telegram?.Mostrar();
         var inicio = (CheckBox)Add(new CheckBox { Text = "Abrir EntradasRM al encender el PC (para no perder avisos)", Checked = Instalador.ArrancaConWindows, Height = 26 });
         inicio.CheckedChanged += (s, e) => Instalador.ArrancarConWindows(inicio.Checked);
+        var despierto = (CheckBox)Add(new CheckBox { Text = "Que el PC no se suspenda mientras EntradasRM esté abierta (24 h)", Checked = cfg.NoSuspender, Height = 26 });
+        despierto.CheckedChanged += (s, e) => { cfg.NoSuspender = despierto.Checked; cfg.Guardar(); SinSuspender.Poner(cfg.NoSuspender); };
+        SinSuspender.Poner(cfg.NoSuspender);
 
         Texto("Socios", Estilo.Negrita);
         string[] nombres = { "Nº socio 1", "Contraseña socio 1", "Nº socio 2", "Contraseña socio 2" };
@@ -330,7 +358,7 @@ class MainForm : Form
         Texto("El enlace del aviso se pone aquí solo. También puedes pegarlo a mano.");
         Texto("", Estilo.Negrita, Estilo.AzulBoton, avisoInfo);
         avisoInfo.Height = 24;
-        enlace.PlaceholderText = "https://www.realmadrid.com/es-ES/futbol/partidos/entradas/…";
+        enlace.PlaceholderText = "Enlace «Comprar» del aviso";
         enlace.Text = urlInicial ?? cfg.Ultimo;
         Add(enlace);
         var pegar = (Button)Add(Estilo.Boton("Pegar enlace", Estilo.Gris));
@@ -342,7 +370,7 @@ class MainForm : Form
 
         var entrar = (Button)Add(Estilo.Boton("ENTRAR EN LA PREVENTA", Estilo.AzulBoton, 13f));
         entrar.Click += (s, e) => Entrar();
-        if (cfg.AvisoUrl != "") avisoInfo.Text = "Último aviso: " + Config.Partido(cfg.AvisoUrl) + " · " + Config.Etiqueta(cfg.AvisoTipo);
+        if (cfg.AvisoUrl != "") avisoInfo.Text = "Último aviso: " + NombrePartido() + " · " + Config.Etiqueta(cfg.AvisoTipo);
 
         // Icono junto al reloj: la app sigue vigilando aunque cierres la ventana.
         bandeja.Icon = Icon;
@@ -363,7 +391,7 @@ class MainForm : Form
             Hide();
             bandeja.ShowBalloonTip(4000, "EntradasRM sigue vigilando", "Está junto al reloj. Para cerrarla del todo: botón derecho → Salir.", ToolTipIcon.Info);
         };
-        FormClosed += (s, e) => { bandeja.Visible = false; bandeja.Dispose(); };
+        FormClosed += (s, e) => { SinSuspender.Poner(false); bandeja.Visible = false; bandeja.Dispose(); };
         Shown += (s, e) =>
         {
             telegram = new TelegramForm(this);
@@ -394,7 +422,9 @@ class MainForm : Form
         if (e == "login" && !oculta) telegram?.Mostrar();
     }
 
-    record Aviso(string enlace, long ts, string mid, string tipo);
+    record Aviso(string enlace, long ts, string mid, string tipo, string partido = "");
+
+    string NombrePartido() => cfg.AvisoPartido != "" ? cfg.AvisoPartido : Config.Partido(cfg.AvisoUrl);
 
     /// <summary>Ha llegado el aviso «¡YA A LA VENTA…!»: se copia el enlace y se avisa con el botón.</summary>
     public void AvisoRecibido(string json)
@@ -403,10 +433,11 @@ class MainForm : Form
         try { a = JsonSerializer.Deserialize<Aviso>(json); } catch { return; }
         if (a == null || Config.BuscarUrl(a.enlace) == null || a.mid == cfg.AvisoMid) return;
         cfg.AvisoMid = a.mid; cfg.AvisoUrl = a.enlace; cfg.AvisoTipo = a.tipo == "publico" ? "publico" : "socios";
+        cfg.AvisoPartido = a.partido ?? "";
         cfg.Ultimo = a.enlace;
         cfg.Guardar();
         enlace.Text = a.enlace;
-        string que = Config.Partido(a.enlace) + " · " + Config.Etiqueta(cfg.AvisoTipo);
+        string que = NombrePartido() + " · " + Config.Etiqueta(cfg.AvisoTipo);
         avisoInfo.Text = "📩 Enlace del aviso: " + que;
         Mostrar();
         bandeja.ShowBalloonTip(15000, "🎟️ Enlace copiado en EntradasRM", que + "\nPulsa aquí o en «ENTRAR EN LA PREVENTA».", ToolTipIcon.Info);
@@ -421,7 +452,7 @@ class MainForm : Form
     {
         Mostrar();
         var u = Config.BuscarUrl(enlace.Text);
-        if (u == null) { MessageBox.Show("Aún no ha llegado ningún aviso: pega el enlace de la página de entradas del partido.", "EntradasRM"); return; }
+        if (u == null) { MessageBox.Show("Aún no ha llegado ningún aviso: pega el enlace «Comprar» del aviso.", "EntradasRM"); return; }
         Abrir(u, true);
     }
 
@@ -435,7 +466,7 @@ class MainForm : Form
     void Abrir(string url, bool auto)
     {
         GuardarCampos();
-        bool publico = auto && url == cfg.AvisoUrl && cfg.AvisoTipo == "publico";
+        bool publico = auto && (Config.EsPublico(url) || (url == cfg.AvisoUrl && cfg.AvisoTipo == "publico"));
         if (auto && !publico && cfg.Socios().Count == 0) { MessageBox.Show("Pon al menos el socio 1 y su contraseña.", "EntradasRM"); return; }
         if (auto) { cfg.Ultimo = url; cfg.Guardar(); }
         new BrowserForm(url, auto, publico, cfg).Show(this);
@@ -547,7 +578,8 @@ class BrowserForm : Form
         timer.Tick += async (s, e) => await Tick();
         FormClosed += (s, e) => { timer.Stop(); web.Dispose(); };
         reloj.Start();
-        Poner(auto ? "🤖 Abriendo el partido…" : "Inicia sesión y cierra esta ventana", false);
+        Poner(auto ? (publico ? "🤖 Abriendo la venta a público en general…" : "🤖 Abriendo la preventa de socios…")
+                   : "Inicia sesión y cierra esta ventana", false);
         Load += async (s, e) => await Iniciar();
     }
 
@@ -599,7 +631,7 @@ class BrowserForm : Form
     {
         switch (r)
         {
-            case "sinboton":
+            case "sinboton": case "sinventa":
                 Poner("⏳ Esperando a que abra la venta… (recargo cada 4 s)", false);
                 if (!cargando && reloj.ElapsedMilliseconds - ultimaCarga > RecargaMs) { cargando = true; web.CoreWebView2.Reload(); }
                 break;
@@ -609,6 +641,8 @@ class BrowserForm : Form
             case "cola": Poner("🚶 En la cola. Cuando sea tu turno valido a los socios.", false); break;
             case "verificacion": Poner("🛡️ Esperando la verificación de la web: si sale la casilla, márcala tú", false); break;
             case "sinmas": Poner("✅ Todos los socios validados: paso a zonas y asientos…", false); break;
+            case "bloqueado": Poner("🛡️ La web ha bloqueado la conexión: espera un poco y recarga", false); break;
+            case "continuar": if (publico) Poner("👆 Pulsado «Continuar compra»…", false); break;
             case "validando": case "socio1": case "socio2": case "mas":
                 Poner($"🔐 Validando socios ({validados}/{Math.Max(cfg.Socios().Count, 1)})…", false); break;
         }
@@ -629,7 +663,7 @@ class BrowserForm : Form
                 listo = true;
                 timer.Stop();
                 string seg = t0 >= 0 ? $" en {(reloj.ElapsedMilliseconds - t0) / 1000.0:0.0} s" : "";
-                Poner("✅ Socios validados" + seg + ". ELIGE TÚ ZONA Y ASIENTOS", true);
+                Poner((publico ? "✅ Ya estás en la venta" : "✅ Socios validados" + seg) + ". ELIGE TÚ ZONA Y ASIENTOS", true);
                 Avisar();
                 break;
         }

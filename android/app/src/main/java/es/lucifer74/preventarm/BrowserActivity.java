@@ -107,6 +107,7 @@ public class BrowserActivity extends Activity {
         boolean pub = i.getBooleanExtra("publico", false);
         if (url == null && i.getData() != null) url = i.getData().toString();  // enlace abierto desde Telegram
         if (url == null) url = Prefs.HOME;
+        pub = pub || Prefs.esPublico(url);  // enlace de la venta a público en general: sin socios
         if (a && !pub && Prefs.socios(this) == 0) {
             Toast.makeText(this, "Configura los socios en la app antes de entrar", Toast.LENGTH_LONG).show();
             a = false;
@@ -119,7 +120,8 @@ public class BrowserActivity extends Activity {
         }
         publico = pub;
         auto = a; listo = false; validados = 0; t0 = 0;
-        poner(auto ? "🤖 Abriendo el partido…" : "Inicia sesión y vuelve atrás", false);
+        poner(auto ? (pub ? "🤖 Abriendo la venta a público en general…" : "🤖 Abriendo la preventa de socios…")
+                : "Inicia sesión y vuelve atrás", false);
         web.loadUrl(url);
         h.removeCallbacks(tick);
         if (auto) h.postDelayed(tick, TICK_MS);
@@ -149,10 +151,12 @@ public class BrowserActivity extends Activity {
     private void reaccionar(String r) {
         long ahora = SystemClock.elapsedRealtime();
         switch (r) {
-            case "sinboton":
+            case "sinboton": case "sinventa":
                 poner("⏳ Esperando a que abra la venta… (recargo cada 4 s)", false);
                 if (!cargando && ahora - ultimaCarga > RECARGA_MS) { cargando = true; web.reload(); }
                 break;
+            case "bloqueado": poner("🛡️ La web ha bloqueado la conexión: espera un poco y recarga, o sigue desde Chrome", false); break;
+            case "continuar": if (publico) poner("👆 Pulsado «Continuar compra»…", false); break;
             case "nosesion": poner("🔑 No hay sesión: inicia sesión aquí mismo y sigo yo", false); break;
             case "login": poner("🔑 Inicia sesión con tu cuenta de socio", false); break;
             case "preventa": case "abriendo": poner("👆 Pulsado «Preventa Socios»…", false); break;
@@ -189,7 +193,7 @@ public class BrowserActivity extends Activity {
                 listo = true;
                 h.removeCallbacks(tick);
                 String seg = t0 > 0 ? String.format(Locale.ROOT, " en %.1f s", (SystemClock.elapsedRealtime() - t0) / 1000.0) : "";
-                poner("✅ Socios validados" + seg + ". ELIGE TÚ ZONA Y ASIENTOS", true);
+                poner((publico ? "✅ Ya estás en la venta" : "✅ Socios validados" + seg) + ". ELIGE TÚ ZONA Y ASIENTOS", true);
                 avisar();
             });
         }

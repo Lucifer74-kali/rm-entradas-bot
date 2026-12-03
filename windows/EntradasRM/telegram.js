@@ -7,7 +7,8 @@
   const BOT = "@RMLuciferBot";
   const TITULO = /EntradasRM/i;
   const AVISO = /YA A LA VENTA para\s+(Socios no abonados|P[uú]blico en general)/i;
-  const ENLACE = /https:\/\/www\.realmadrid\.com\/[^\s]*?\/futbol\/partidos\/entradas\/[a-z0-9-]+/i;
+  // Socios no abonados: página del partido (?venta=socios). Público en general: enlace directo de compra.
+  const ENLACE = /https:\/\/(?:www\.realmadrid\.com\/\S*?\/futbol\/partidos\/entradas\/[a-z0-9-]+(?:\?venta=[a-z]+)?|tickets\.realmadrid\.com\/[^\s<>"']+)/i;
   const VALIDO_MS = 3 * 3600 * 1000;
   let ultimoMid = null, ultimoEstado = "", fueraDesde = 0;
 
@@ -29,14 +30,16 @@
     const ts = parseInt(b.getAttribute("data-timestamp") || "0", 10) * 1000;
     if (!ts || Date.now() - ts > VALIDO_MS) return null;
     const msg = b.querySelector(".message") || b;
-    const texto = (msg.innerText || "").replace(/\s+/g, " ");
+    const crudo = msg.innerText || "";
+    const texto = crudo.replace(/\s+/g, " ");
     const m = texto.match(AVISO);
     if (!m) return null;
     let enlace = null;
     for (const a of msg.querySelectorAll("a[href]")) { const r = (a.href || "").match(ENLACE); if (r) { enlace = r[0]; break; } }
     if (!enlace) { const r = texto.match(ENLACE); enlace = r && r[0]; }
     if (!enlace) return null;
-    return { enlace, ts, mid: b.getAttribute("data-peer-id") + ":" + b.getAttribute("data-mid"),
+    const nom = crudo.match(/⚽\s*([^\n]+)/);
+    return { enlace, ts, partido: nom ? nom[1].trim() : "", mid: b.getAttribute("data-peer-id") + ":" + b.getAttribute("data-mid"),
              tipo: /p[uú]blico/i.test(m[1]) ? "publico" : "socios" };
   }
 

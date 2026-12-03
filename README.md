@@ -12,6 +12,17 @@ Te avisa por Telegram cuando el Real Madrid publica o abre la venta de entradas 
 | ✈️ Partido fuera | Cuando aparece información de entradas en un partido fuera de casa |
 | 📰 Noticia sobre entradas | Cuando realmadrid.com publica una noticia de entradas (así anuncia el club las ventas para partidos fuera y finales) |
 
+### Enlace «Comprar» de los avisos «¡YA A LA VENTA…!»
+
+Cada aviso lleva el enlace de **esa venta de ese partido**:
+
+| Aviso | Enlace «Comprar» |
+|---|---|
+| ¡YA A LA VENTA para Socios no abonados! | Página del partido con `?venta=socios`. El club crea un enlace personal para cada socio al pulsar «Preventa Socios» con la sesión iniciada, así que EntradasRM pulsa ese botón sola, valida a los socios y pulsa «Continuar compra». |
+| ¡YA A LA VENTA para Público en general! | Enlace directo de compra del partido que publica el club (`https://tickets.realmadrid.com/realmadrid_futbol/select/<id>`). EntradasRM entra directamente y se para en zonas y asientos. |
+
+Si en algún partido el club no publica enlace directo para el público en general, va la página del partido con `?venta=publico` y EntradasRM pulsa «Comprar entradas».
+
 La primera vez que se ejecuta te manda un resumen de los próximos partidos y no repite lo que ya estaba publicado.
 
 ---

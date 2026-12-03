@@ -1,12 +1,16 @@
 name: Vigilar entradas socios Real Madrid
 
+# El reloj de GitHub («schedule») no se dispara de forma fiable en este repositorio, así que cada
+# ejecución vigila durante casi 6 horas (comprueba cada 5 minutos) y, al terminar, se vuelve a lanzar
+# sola. El «schedule» se queda solo como respaldo para arrancarla si alguna vez se para.
 on:
   schedule:
-    - cron: "*/10 * * * *"   # cada 10 minutos (GitHub puede retrasarlo unos minutos)
+    - cron: "7,37 * * * *"   # respaldo: si no hay ninguna en marcha, arranca una
   workflow_dispatch:          # botón "Run workflow" para lanzarlo a mano
 
 permissions:
   contents: write             # para guardar state.json en el repositorio
+  actions: write              # para volver a lanzarse sola al terminar
 
 concurrency:
   group: vigilar-entradas
@@ -15,7 +19,7 @@ concurrency:
 jobs:
   vigilar:
     runs-on: ubuntu-latest
-    timeout-minutes: 20  # puede esperar hasta 12 min al aviso de «15 min antes»
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
 
@@ -25,19 +29,30 @@ jobs:
 
       - run: pip install -r requirements.txt
 
-      - name: Comprobar entradas
+      - name: Vigilar (cada 5 min durante ~5 h 40 min)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           REMINDER_MINUTES: "15"
-        run: python rm_entradas_bot.py
-
-      - name: Guardar estado
         run: |
-          if [ -n "$(git status --porcelain state.json)" ]; then
-            git config user.name "rm-entradas-bot"
-            git config user.email "rm-entradas-bot@users.noreply.github.com"
-            git add state.json
-            git commit -m "Actualizar estado"
-            git push
-          fi
+          git config user.name "rm-entradas-bot"
+          git config user.email "rm-entradas-bot@users.noreply.github.com"
+          fin=$(( $(date +%s) + 340*60 ))
+          while [ "$(date +%s)" -lt "$fin" ]; do
+            python rm_entradas_bot.py || echo "Error en la comprobación; sigo"
+            if [ -n "$(git status --porcelain state.json)" ]; then
+              git add state.json
+              git commit -q -m "Actualizar estado"
+              for i in 1 2 3; do
+                git pull -q --rebase origin main && git push -q origin HEAD:main && break
+                sleep 5
+              done
+            fi
+            sleep 300
+          done
+
+      - name: Volver a lanzarse
+        if: ${{ !cancelled() }}   # si la cancelas a mano, no se vuelve a lanzar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/vigilar-entradas.yml/dispatches" -f ref=main

@@ -1,15 +1,16 @@
 name: Reenviar aviso «¡YA A LA VENTA!»
 
-# Vuelve a mandar a Telegram el aviso con el enlace de compra (sirve para probar EntradasRM).
+# Vuelve a mandar a Telegram el aviso con el enlace de compra (sirve para probar EntradasRM),
+# o el resumen de los próximos partidos y sus fechas de venta («estado»).
 # - A mano: pestaña Actions → «Reenviar aviso» → Run workflow → elige socios o publico.
 # - O cambiando el archivo reenviar-aviso.txt (dentro va «socios» o «publico»).
 on:
   workflow_dispatch:
     inputs:
       tipo:
-        description: "socios (Socios no abonados) o publico (Público en general)"
+        description: "socios (Socios no abonados), publico (Público en general) o estado (resumen de próximos partidos)"
         type: choice
-        options: [socios, publico]
+        options: [socios, publico, estado]
         default: socios
   push:
     branches: [main]
@@ -32,4 +33,5 @@ jobs:
           TIPO: ${{ github.event.inputs.tipo }}
         run: |
           if [ -z "$TIPO" ]; then TIPO="$(tr -dc 'a-z' < reenviar-aviso.txt)"; fi
-          python rm_entradas_bot.py --reenviar "$TIPO"
+          if [ "$TIPO" = "estado" ]; then python rm_entradas_bot.py --status
+          else python rm_entradas_bot.py --reenviar "$TIPO"; fi

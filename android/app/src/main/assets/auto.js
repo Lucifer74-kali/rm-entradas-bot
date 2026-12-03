@@ -2,7 +2,8 @@
 // cfg = {socios: [[número, contraseña], ...], validados: n, t0: 0|1}.
 // Nunca pulsa nada de pago: se para en la página de zonas y asientos.
 (function (cfg) {
-  var S = window.__rm || (window.__rm = {rellenado: -1, antes: -1, clickAt: 0, preventaAt: 0, masAt: 0, contAt: 0, cerrarAt: 0});
+  var S = window.__rm || (window.__rm = {antes: -1, clickAt: 0, preventaAt: 0, masAt: 0, contAt: 0, cerrarAt: 0,
+                                         btnTxt: '', panelAntes: false, formAt: 0, fillAt: 0});
   var PROHIBIDO = /pagar|pago|comprar ahora|finalizar|confirmar (y pagar|compra|pedido)/i;
   function vis(el) {
     if (!el) return false;
@@ -21,14 +22,21 @@
     ['input', 'change', 'blur'].forEach(function (t) { el.dispatchEvent(new Event(t, {bubbles: true})); });
   }
   function campos(boton) {
-    // Sube desde el botón hasta encontrar el bloque que tiene los campos visibles del formulario.
-    var c = boton;
-    for (var i = 0; i < 8 && c; i++, c = c.parentElement) {
-      var ins = Array.prototype.filter.call(c.querySelectorAll('input'), vis);
+    // Busca los campos visibles del formulario del botón: primero en su formulario o ventana
+    // (la del socio 2 suele ser una ventana emergente) y si no, subiendo desde el botón.
+    function buscar(c) {
+      var ins = Array.prototype.filter.call(c.querySelectorAll('input'), function (e) {
+        return vis(e) && !e.disabled && !e.readOnly;
+      });
       var pw = ins.filter(function (e) { return e.type === 'password'; })[0];
       var us = ins.filter(function (e) { return /^(text|tel|number|email|)$/.test(e.type); })[0];
-      if (us) return [us, pw];
+      return us ? [us, pw] : null;
     }
+    var caja = boton.closest('form,dialog,[role=dialog],[aria-modal=true]');
+    var r = caja && buscar(caja);
+    if (r) return r;
+    var c = boton;
+    for (var i = 0; i < 8 && c; i++, c = c.parentElement) if ((r = buscar(c))) return r;
     return [null, null];
   }
   var host = location.hostname, now = Date.now();
@@ -49,10 +57,16 @@
   var val = Math.max(cfg.validados, m ? parseInt(m[1], 10) : 0);
   var objetivo = Math.max(cfg.socios.length, 1);
   var enviar = botones(/^(acceder|a[ñn]adir)$/i)[0];
+  var enviarTxt = enviar ? txt(enviar).toLowerCase() : '';
   var mas = botones(/a[ñn]adir m[aá]s socios/i)[0];
   var cont = botones(/continuar compra|seguir comprando/i)[0];
 
-  if (!enviar && S.antes >= 0) { val = Math.max(val, S.antes + 1); S.antes = -1; S.rellenado = -1; }
+  // ¿La web ha aceptado al socio que se acaba de enviar? Sí si el formulario desaparece, si cambia
+  // (de «Acceder» a «Añadir») o si aparece el panel de «Añadir más socios» / «Continuar compra».
+  if (S.antes >= 0 && (!enviar || enviarTxt !== S.btnTxt || (!S.panelAntes && (mas || cont)))) {
+    val = Math.max(val, S.antes + 1); S.antes = -1; S.formAt = 0;
+  }
+  if (enviar && /a[ñn]adir/.test(enviarTxt) && val === 0) val = 1;  // «Añadir» solo sale con un socio ya validado
   if ((cont || mas) && !enviar && val === 0) val = 1;  // panel «Se ha validado correctamente»
   if (val !== cfg.validados) RM.validados(val);
 
@@ -82,14 +96,25 @@
     if (S.antes >= 0 && now - S.clickAt < 8000) return 'validando';
     if (S.antes >= 0) RM.aviso('La web no ha aceptado al socio ' + (S.antes + 1) + ': revisa número y contraseña');
     S.antes = -1;
-    if (val < cfg.socios.length && S.rellenado !== val) {
-      var f = campos(enviar);
-      if (f[0]) poner(f[0], cfg.socios[val][0]);
-      if (f[1] && cfg.socios[val][1]) poner(f[1], cfg.socios[val][1]);
-      S.rellenado = val;
+    if (val < cfg.socios.length) {
+      // Se rellena en cada pasada hasta que los campos tengan de verdad el número y la contraseña
+      // de este socio (la ventana del socio 2 tarda un poco en abrirse y la web puede borrarlos).
+      var so = cfg.socios[val], f = campos(enviar);
+      if (!S.formAt) S.formAt = now;
+      if (!f[0]) return 'socio' + (val + 1);                          // aún no se ven los campos
+      if (so[1] && !f[1] && now - S.formAt < 2000) return 'socio' + (val + 1);  // falta el de la contraseña
+      var bien = f[0].value === so[0] && (!f[1] || !so[1] || f[1].value === so[1]);
+      if (!bien) {
+        if (f[0].value !== so[0]) poner(f[0], so[0]);
+        if (f[1] && so[1] && f[1].value !== so[1]) poner(f[1], so[1]);
+        S.fillAt = now;
+        return 'socio' + (val + 1);  // se pulsa en la siguiente pasada, cuando la web ya lo ha recogido
+      }
+      if (now - S.fillAt < 150) return 'socio' + (val + 1);
     }
     if (!enviar.disabled && enviar.getAttribute('aria-disabled') !== 'true') {
-      S.antes = val; S.clickAt = now; enviar.click();
+      S.antes = val; S.clickAt = now; S.btnTxt = enviarTxt; S.panelAntes = !!(mas || cont);
+      enviar.click();
       return 'socio' + (val + 1);
     }
     return 'verificacion';  // botón desactivado: esperando la verificación de Cloudflare

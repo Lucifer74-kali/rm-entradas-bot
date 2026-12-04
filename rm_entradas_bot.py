@@ -331,6 +331,11 @@ def match_header(m):
             f"{' (' + esc(m['venue']) + ')' if m['venue'] else ''}\nPartido: {k}")
 
 
+def es_publico(s):
+    """Venta a público en general (en su aviso no se indica el «Hasta»)."""
+    return bool(re.search(r"p[uú]blico", s.get("label") or "", re.I))
+
+
 def sale_line(s):
     d = f" ({s['discount']}% dto)" if s.get("discount") else ""
     return f"• {esc(s['label'])}{d}: {fmt_dt(s['start'])}"
@@ -402,7 +407,7 @@ def check(dry_run=False, now=None):
             if k_open not in notified and s["start"] <= now and still_open:
                 notified.add(k_open)
                 notified.add(k_rem)
-                fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] else ""
+                fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] and not es_publico(s) else ""
                 messages.append(f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n\n{match_header(m)}{fin}\n\n"
                                 f"🎟️ Comprar: {enlace_compra(m, s)}")
 
@@ -506,7 +511,7 @@ def reenviar(tipo, dry_run=False):
     for m in get_matches():
         for s in socio_sales(m):
             if buscado.search(s["label"]):
-                fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] else ""
+                fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] and not es_publico(s) else ""
                 msg = (f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n"
                        f"🔁 Reenvío del aviso para probar EntradasRM\n\n{match_header(m)}\n\n"
                        f"{sale_line(s)}{fin}\n\n🎟️ Comprar: {enlace_compra(m, s)}")

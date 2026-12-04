@@ -9,3 +9,9 @@ extension/dist/
 windows/EntradasRM/bin/
 windows/EntradasRM/obj/Release/
 windows/EntradasRM/obj/Debug/
+teatro/.cache.json
+teatro/android/.gradle/
+teatro/android/build/
+teatro/android/app/build/
+teatro/windows/EntradasTeatro/bin/
+teatro/windows/EntradasTeatro/obj/

@@ -28,7 +28,7 @@ Uso:
 Variables de entorno:
   TELEGRAM_BOT_TOKEN   token que te da @BotFather
   TELEGRAM_CHAT_ID     tu chat_id (puedes poner varios separados por comas)
-  REMINDER_MINUTES     minutos de antelación del aviso con el enlace de compra (por defecto 30; 0 = sin aviso)
+  REMINDER_MINUTES     minutos de antelación del aviso con el enlace de compra (por defecto 60; 0 = sin aviso)
   STATE_FILE           ruta del fichero de estado (por defecto state.json junto al script)
 """
 
@@ -91,7 +91,7 @@ MESES = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 STATE_FILE = Path(os.environ.get("STATE_FILE", SCRIPT_DIR / "state.json"))
-REMINDER_MINUTES = int(os.environ.get("REMINDER_MINUTES", "30"))
+REMINDER_MINUTES = int(os.environ.get("REMINDER_MINUTES", "60"))
 # Si el aviso de REMINDER_MINUTES antes toca dentro de los próximos ESPERA_MAX_MIN minutos, la pasada
 # espera hasta ese minuto exacto para mandarlo (GitHub solo ejecuta el bot cada ~10 min).
 ESPERA_MAX_MIN = int(os.environ.get("ESPERA_MAX_MIN", "12"))
@@ -371,7 +371,7 @@ def check(dry_run=False, now=None):
     seen_news = set(state.get("news", []))
     away_info = dict(state.get("away_info", {}))
     messages = []
-    pendientes = []  # avisos de «30 min antes» que tocan dentro de poco: (hora, clave, partido, venta)
+    pendientes = []  # avisos de «1 hora antes» que tocan dentro de poco: (hora, clave, partido, venta)
 
     matches = get_matches()
     log(f"{len(matches)} partidos próximos encontrados")
@@ -434,7 +434,7 @@ def check(dry_run=False, now=None):
         sent_ok &= send(msg, dry_run=dry_run)
         time.sleep(1)
 
-    # Avisos de «30 min antes» que tocan dentro de poco: se espera al minuto exacto y se mandan.
+    # Avisos de «1 hora antes» que tocan dentro de poco: se espera al minuto exacto y se mandan.
     for aviso_at, k_rem, m, s in sorted(pendientes, key=lambda x: x[0]):
         falta = (aviso_at - datetime.now(timezone.utc)).total_seconds()
         if falta > 0 and not dry_run:

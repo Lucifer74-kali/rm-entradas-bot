@@ -33,7 +33,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          REMINDER_MINUTES: "30"
+          REMINDER_MINUTES: "60"
         run: |
           git config user.name "rm-entradas-bot"
           git config user.email "rm-entradas-bot@users.noreply.github.com"

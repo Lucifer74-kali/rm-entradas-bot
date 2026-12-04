@@ -7,7 +7,7 @@
   const AVISO = /YA A LA VENTA para\s+(Socios no abonados|P[uú]blico en general)/i;
   // Socios no abonados: página del partido (?venta=socios). Público en general: enlace directo de compra.
   const ENLACE = /https:\/\/(?:www\.realmadrid\.com\/\S*?\/futbol\/partidos\/entradas\/[a-z0-9-]+(?:\?venta=[a-z]+)?|tickets\.realmadrid\.com\/[^\s<>"']+)/i;
-  const VALIDO_MS = 3 * 3600 * 1000;  // avisos de las últimas 3 horas (llegan 30 min antes de la venta)
+  const VALIDO_MS = 3 * 3600 * 1000;  // avisos de las últimas 3 horas (llegan 1 hora antes de la venta)
 
   let ultimoMid = null, panel = null;
 

@@ -7,7 +7,7 @@ Te avisa por Telegram cuando el Real Madrid publica o abre la venta de entradas 
 | Aviso | Cuándo llega |
 |---|---|
 | 📢 Fecha de venta para Socios no abonados / Público en general publicada | En cuanto el club publica la fecha para Socios abonados, Socios no abonados, Socios afectados UEFA, etc. |
-| ⏰ Recordatorio | 30 minutos antes de que abra (se cambia con `REMINDER_MINUTES`) |
+| ⏰ Recordatorio | 60 minutos antes de que abra (se cambia con `REMINDER_MINUTES`) |
 | 🟢 ¡Ya a la venta! | Cuando abre la venta, con el enlace para comprar |
 | ✈️ Partido fuera | Cuando aparece información de entradas en un partido fuera de casa |
 | 📰 Noticia sobre entradas | Cuando realmadrid.com publica una noticia de entradas (así anuncia el club las ventas para partidos fuera y finales) |
@@ -47,7 +47,7 @@ La primera vez que se ejecuta te manda un resumen de los próximos partidos y no
    - `TELEGRAM_CHAT_ID` → tu chat_id (para varias personas, sepáralos con comas)
 5. Ve a la pestaña **Actions**, activa los workflows si te lo pide, entra en *Vigilar entradas socios Real Madrid* y pulsa **Run workflow**. En un minuto te llegará el mensaje de bienvenida.
 
-A partir de ahí se ejecuta solo cada 10 minutos. GitHub a veces retrasa las tareas programadas entre 5 y 15 minutos, así que el aviso de "ya a la venta" puede llegar unos minutos tarde. Para eso existe el recordatorio de 30 minutos antes.
+A partir de ahí se ejecuta solo cada 10 minutos. GitHub a veces retrasa las tareas programadas entre 5 y 15 minutos, así que el aviso de "ya a la venta" puede llegar unos minutos tarde. Para eso existe el recordatorio de 60 minutos antes.
 
 ## Opción alternativa: en tu PC o en un servidor
 

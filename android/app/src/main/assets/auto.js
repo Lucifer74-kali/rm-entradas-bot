@@ -43,17 +43,31 @@
   if (/queue-it/.test(host)) return 'cola';
   if (host.indexOf('signin.') === 0) return 'login';
   if (host === 'www.realmadrid.com') {
-    // En la venta a público en general el botón puede llamarse distinto («Comprar entradas»…).
-    var b = botones(cfg.publico ? /preventa\s+socios|comprar\s+entradas|venta\s+(general|p[uú]blico)/i
-                                : /preventa\s+socios/i)[0];
+    // Que la página termine de pintarse antes de decidir que no hay botón (si no, se recargaba sin parar).
+    var cuerpoW = (document.body && document.body.innerText) || '';
+    if (document.readyState !== 'complete' || cuerpoW.length < 300) return 'cargando';
+    // El club cambia el nombre del botón según la venta: «Preventa Socios» o «Comprar entradas»
+    // (este abre tickets.realmadrid.com/…/select/<id>, donde se validan los socios). Nunca el de VIP.
+    var b = botones(/preventa\s+socios|comprar\s+entradas|venta\s+(general|p[uú]blico)/i)
+      .filter(function (e) { return !/vip/i.test(txt(e)); })[0];
     if (b) {
       if (now - S.preventaAt > 5000) { S.preventaAt = now; b.click(); return 'preventa'; }
       return 'abriendo';
     }
     if (botones(/^(iniciar sesi[oó]n|inicia sesi[oó]n)$/i)[0]) return 'nosesion';
+    // Las fechas y el botón de compra llegan del servidor 3-4 s después de cargar la página: antes de
+    // dar por hecho que no hay botón (y recargar) se esperan 7 s desde que se abrió esta carga.
+    if (!S.wwwAt) S.wwwAt = now;
+    if (now - S.wwwAt < 7000) return 'cargando';
     return 'sinboton';
   }
   if (host !== 'tickets.realmadrid.com') return 'otro';
+
+  // Verificación de seguridad de la web (Cloudflare), también en castellano: no se toca, la haces tú.
+  var cuerpoT = (document.body && document.body.innerText) || '';
+  if (/just a moment|un momento/i.test(document.title) ||
+      /verificaci[oó]n de seguridad|verify you are human|verifica que eres/i.test(cuerpoT.slice(0, 800))) return 'verificacion';
+  if (/access blocked|acceso bloqueado/i.test(document.title)) return 'bloqueado';
 
   // Venta a público en general: el aviso trae el enlace directo de compra del partido
   // (tickets.realmadrid.com/…/select/<id>). No hay socios que validar: en cuanto se ve la página
@@ -69,7 +83,7 @@
     }
     if (document.readyState !== 'complete') return 'cargando';
     if (cuerpo.length < 1500 && /no (est[aá]n?|se encuentra) disponible|a[uú]n no|todav[ií]a no|pr[oó]ximamente|no est[aá] a la venta|fuera de (plazo|fecha)|evento no (encontrado|disponible)/i.test(cuerpo))
-      return 'sinventa';  // aún no ha abierto: la app recarga cada 4 s
+      return 'sinventa';  // aún no ha abierto: la app recarga cada 7 s
     if (/\/select\//.test(location.pathname) && cuerpo.length > 200) { RM.listo(); return 'zonas'; }
     return 'mirando';
   }
@@ -81,6 +95,7 @@
   var enviarTxt = enviar ? txt(enviar).toLowerCase() : '';
   var mas = botones(/a[ñn]adir m[aá]s socios/i)[0];
   var cont = botones(/continuar compra|seguir comprando/i)[0];
+  if (enviar || mas || cont) S.zonasAt = 0;
 
   // ¿La web ha aceptado al socio que se acaba de enviar? Sí si el formulario desaparece, si cambia
   // (de «Acceder» a «Añadir») o si aparece el panel de «Añadir más socios» / «Continuar compra».
@@ -148,5 +163,13 @@
     if (now - S.contAt > 4000) { S.contAt = now; cont.click(); RM.listo(); }
     return 'continuar';
   }
+  // Ya en la página de zonas y asientos sin que la web pida validar socios (p. ej. cuando la venta
+  // ya está abierta para todos): se espera 3 s por si sale el formulario y, si no sale, se avisa.
+  if (/\/select\//.test(location.pathname) && document.readyState === 'complete' && cuerpoT.length > 200) {
+    if (!S.zonasAt) S.zonasAt = now;
+    if (now - S.zonasAt > 3000) { RM.listo(); return 'zonas'; }
+    return 'mirando';
+  }
+  S.zonasAt = 0;
   return 'mirando';
 })

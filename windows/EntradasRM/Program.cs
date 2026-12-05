@@ -632,7 +632,7 @@ class BrowserForm : Form
         switch (r)
         {
             case "sinboton": case "sinventa":
-                Poner("⏳ Esperando a que abra la venta… (recargo cada 4 s)", false);
+                Poner("⏳ Esperando a que abra la venta… (recargo cada 7 s)", false);
                 if (!cargando && reloj.ElapsedMilliseconds - ultimaCarga > RecargaMs) { cargando = true; web.CoreWebView2.Reload(); }
                 break;
             case "nosesion": Poner("🔑 No hay sesión: inicia sesión aquí mismo y sigo yo", false); break;
@@ -640,6 +640,7 @@ class BrowserForm : Form
             case "preventa": case "abriendo": Poner("👆 Pulsado «Preventa Socios»…", false); break;
             case "cola": Poner("🚶 En la cola. Cuando sea tu turno valido a los socios.", false); break;
             case "verificacion": Poner("🛡️ Esperando la verificación de la web: si sale la casilla, márcala tú", false); break;
+            case "cargando": Poner("⏳ Cargando la página…", false); break;
             case "sinmas": Poner("✅ Todos los socios validados: paso a zonas y asientos…", false); break;
             case "bloqueado": Poner("🛡️ La web ha bloqueado la conexión: espera un poco y recarga", false); break;
             case "continuar": if (publico) Poner("👆 Pulsado «Continuar compra»…", false); break;
@@ -663,7 +664,7 @@ class BrowserForm : Form
                 listo = true;
                 timer.Stop();
                 string seg = t0 >= 0 ? $" en {(reloj.ElapsedMilliseconds - t0) / 1000.0:0.0} s" : "";
-                Poner((publico ? "✅ Ya estás en la venta" : "✅ Socios validados" + seg) + ". ELIGE TÚ ZONA Y ASIENTOS", true);
+                Poner((publico || validados == 0 ? "✅ Ya estás en la venta" : "✅ Socios validados" + seg) + ". ELIGE TÚ ZONA Y ASIENTOS", true);
                 Avisar();
                 break;
         }

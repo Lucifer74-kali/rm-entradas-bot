@@ -152,7 +152,7 @@ public class BrowserActivity extends Activity {
         long ahora = SystemClock.elapsedRealtime();
         switch (r) {
             case "sinboton": case "sinventa":
-                poner("⏳ Esperando a que abra la venta… (recargo cada 4 s)", false);
+                poner("⏳ Esperando a que abra la venta… (recargo cada 7 s)", false);
                 if (!cargando && ahora - ultimaCarga > RECARGA_MS) { cargando = true; web.reload(); }
                 break;
             case "bloqueado": poner("🛡️ La web ha bloqueado la conexión: espera un poco y recarga, o sigue desde Chrome", false); break;
@@ -193,7 +193,7 @@ public class BrowserActivity extends Activity {
                 listo = true;
                 h.removeCallbacks(tick);
                 String seg = t0 > 0 ? String.format(Locale.ROOT, " en %.1f s", (SystemClock.elapsedRealtime() - t0) / 1000.0) : "";
-                poner((publico ? "✅ Ya estás en la venta" : "✅ Socios validados" + seg) + ". ELIGE TÚ ZONA Y ASIENTOS", true);
+                poner((publico || validados == 0 ? "✅ Ya estás en la venta" : "✅ Socios validados" + seg) + ". ELIGE TÚ ZONA Y ASIENTOS", true);
                 avisar();
             });
         }

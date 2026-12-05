@@ -63,14 +63,14 @@
   }
 
   const TEXTOS = {
-    sinboton: "⏳ Esperando a que abra la venta… (recargo cada 4 s)",
+    sinboton: "⏳ Esperando a que abra la venta… (recargo cada 7 s)",
     nosesion: "🔑 No hay sesión: inicia sesión en realmadrid.com y sigo yo",
     login: "🔑 Inicia sesión con tu cuenta de socio",
     preventa: "👆 Pulsado «Preventa Socios»…", abriendo: "👆 Pulsado «Preventa Socios»…",
     cola: "🚶 En la cola. Cuando sea tu turno valido a los socios.",
     verificacion: "🛡️ Esperando la verificación de la web: si sale la casilla, márcala tú",
     sinmas: "✅ Todos los socios validados: paso a zonas y asientos…",
-    sinventa: "⏳ Esperando a que abra la venta… (recargo cada 4 s)",
+    sinventa: "⏳ Esperando a que abra la venta… (recargo cada 7 s)",
     bloqueado: "🛡️ La web ha bloqueado la conexión: espera un poco y recarga",
   };
 

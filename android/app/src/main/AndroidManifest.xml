@@ -9,7 +9,7 @@
     <!-- allowBackup=false: las contraseñas de los socios no salen del móvil (ni a copias en la nube) -->
     <application
         android:allowBackup="false"
-        android:icon="@drawable/ic_launcher"
+        android:icon="@mipmap/ic_launcher"
         android:label="EntradasRM"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
 

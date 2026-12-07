@@ -27,7 +27,9 @@ Uso:
 
 Variables de entorno:
   TELEGRAM_BOT_TOKEN   token que te da @BotFather
-  TELEGRAM_CHAT_ID     tu chat_id (puedes poner varios separados por comas)
+  TELEGRAM_OWNER_ID    chat_id del propietario: el bot es privado y SOLO le escribe a él
+                       (por defecto 854134820; cualquier otro chat_id se ignora)
+  TELEGRAM_CHAT_ID     (antiguo) se ignora salvo que coincida con el propietario
   REMINDER_MINUTES     minutos de antelación del aviso con el enlace de compra (por defecto 60; 0 = sin aviso)
   STATE_FILE           ruta del fichero de estado (por defecto state.json junto al script)
 """
@@ -296,8 +298,17 @@ def get_ticket_news():
 
 # --------------------------------------------------------------------------- telegram
 
+# Bot PRIVADO: los avisos solo van al chat del propietario. Aunque otra persona encuentre el bot y
+# pulse «Iniciar», nunca recibe nada (el bot no contesta a nadie). Se puede cambiar con TELEGRAM_OWNER_ID.
+PROPIETARIO = os.environ.get("TELEGRAM_OWNER_ID", "").strip() or "854134820"
+
+
 def chat_ids():
-    return [c.strip() for c in os.environ.get("TELEGRAM_CHAT_ID", "").split(",") if c.strip()]
+    otros = [c.strip() for c in os.environ.get("TELEGRAM_CHAT_ID", "").split(",")
+             if c.strip() and c.strip() != PROPIETARIO]
+    if otros:
+        log(f"Bot privado: se ignoran {len(otros)} chat_id que no son del propietario")
+    return [PROPIETARIO]
 
 
 def send(text, dry_run=False):

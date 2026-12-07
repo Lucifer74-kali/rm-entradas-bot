@@ -19,7 +19,7 @@ Avisos que manda:
 
 Uso:
   python rm_entradas_bot.py                 # una pasada (lo que hace GitHub Actions)
-  python rm_entradas_bot.py --loop 600      # en bucle cada 600 s (para tu PC/servidor)
+  python rm_entradas_bot.py --loop 60       # en bucle cada 60 s (para tu PC/servidor)
   python rm_entradas_bot.py --dry-run       # imprime los avisos en vez de enviarlos
   python rm_entradas_bot.py --test          # manda un mensaje de prueba a Telegram
   python rm_entradas_bot.py --get-chat-id   # te dice tu chat_id (escríbele antes al bot)
@@ -93,8 +93,8 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 STATE_FILE = Path(os.environ.get("STATE_FILE", SCRIPT_DIR / "state.json"))
 REMINDER_MINUTES = int(os.environ.get("REMINDER_MINUTES", "60"))
 # Si el aviso de REMINDER_MINUTES antes toca dentro de los próximos ESPERA_MAX_MIN minutos, la pasada
-# espera hasta ese minuto exacto para mandarlo (GitHub solo ejecuta el bot cada ~10 min).
-ESPERA_MAX_MIN = int(os.environ.get("ESPERA_MAX_MIN", "12"))
+# espera hasta ese minuto exacto para mandarlo (el vigilante de GitHub ejecuta el bot cada minuto).
+ESPERA_MAX_MIN = int(os.environ.get("ESPERA_MAX_MIN", "2"))
 
 
 # --------------------------------------------------------------------------- utilidades

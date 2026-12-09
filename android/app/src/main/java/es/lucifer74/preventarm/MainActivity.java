@@ -26,7 +26,7 @@ public class MainActivity extends Activity {
 
     private EditText[] campos;
     private EditText enlace;
-    private TextView estadoAvisos, avisoInfo, estadoBateria;
+    private TextView estadoAvisos, avisoInfo, estadoBateria, estadoSola;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -42,8 +42,8 @@ public class MainActivity extends Activity {
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setTextColor(Color.parseColor("#00529F"));
         col.addView(t);
-        col.addView(texto("Recoge sola el enlace del aviso de Telegram. Tú solo pulsas «ENTRAR EN LA PREVENTA»: "
-                + "entra, valida a los socios, pulsa «Continuar compra» y se para en zonas y asientos. "
+        col.addView(texto("Recoge sola el enlace del aviso de Telegram y entra sola en la preventa, sin pulsar nada: "
+                + "valida a los socios, pulsa «Continuar compra» y se para en zonas y asientos. "
                 + "Los asientos y el pago los haces tú."));
 
         col.addView(titulo("Avisos de Telegram"));
@@ -59,6 +59,15 @@ public class MainActivity extends Activity {
         Button bateria = boton("Funcionar siempre (sin ahorro de batería)", "#555555");
         bateria.setOnClickListener(v -> pedirSinAhorro());
         col.addView(bateria);
+
+        col.addView(titulo("Entrar sola al llegar el aviso"));
+        col.addView(texto("Para que EntradasRM se abra sola y entre en la preventa en cuanto llega el aviso, Android pide "
+                + "el permiso «Mostrar sobre otras apps». Busca EntradasRM en la lista y actívalo."));
+        estadoSola = texto("");
+        col.addView(estadoSola);
+        Button sola = boton("Permitir que se abra sola", "#555555");
+        sola.setOnClickListener(v -> pedirAbrirseSola());
+        col.addView(sola);
 
         col.addView(titulo("Socios"));
         String[] claves = {"socio1", "clave1", "socio2", "clave2"};
@@ -85,8 +94,8 @@ public class MainActivity extends Activity {
         col.addView(login);
 
         col.addView(titulo("2 · Partido"));
-        col.addView(texto("El enlace del aviso se pone aquí solo y te llega una notificación con el botón "
-                + "«ENTRAR EN LA PREVENTA». También puedes pegarlo a mano."));
+        col.addView(texto("El enlace del aviso se pone aquí solo y la app entra sola en la preventa. "
+                + "Si quieres entrar otra vez, o pegar un enlace a mano, usa el botón."));
         avisoInfo = texto("");
         avisoInfo.setTypeface(Typeface.DEFAULT_BOLD);
         col.addView(avisoInfo);
@@ -132,6 +141,11 @@ public class MainActivity extends Activity {
         estadoBateria.setText(sinAhorro ? "✅ Funciona las 24 h: Android no la duerme para ahorrar batería."
                 : "⚠️ Android puede dormir la app para ahorrar batería y perder avisos: pulsa el botón y elige «Permitir».");
         estadoBateria.setTextColor(Color.parseColor(sinAhorro ? "#1E8E3E" : "#B3261E"));
+        boolean sola = Lanzador.puedeAbrirse(this);
+        estadoSola.setText(sola ? "✅ Activado: al llegar el aviso entra sola en la preventa."
+                : "⚠️ Sin el permiso no puede abrirse sola: te llegará el aviso a pantalla completa"
+                + (Lanzador.pantallaCompleta(this) ? "" : " (o solo la notificación)") + " y tendrás que tocarlo.");
+        estadoSola.setTextColor(Color.parseColor(sola ? "#1E8E3E" : "#B3261E"));
         String url = Prefs.s(this, "aviso_url");
         if (!url.isEmpty()) {
             boolean usado = Prefs.get(this).getBoolean("aviso_usado", false);
@@ -195,6 +209,18 @@ public class MainActivity extends Activity {
     private boolean sinAhorroBateria() {
         android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
         return pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+    }
+
+    /** Lleva a Ajustes para dar el permiso «Mostrar sobre otras apps» (y, en Android 14+, pantalla completa). */
+    private void pedirAbrirseSola() {
+        if (!Lanzador.puedeAbrirse(this)) {
+            try { startActivity(Lanzador.ajustesSuperponer(this)); return; }
+            catch (Exception e) { startActivity(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)); return; }
+        }
+        if (!Lanzador.pantallaCompleta(this)) {
+            try { startActivity(Lanzador.ajustesPantallaCompleta(this)); return; } catch (Exception ignored) { }
+        }
+        Toast.makeText(this, "Ya está: entra sola al llegar el aviso", Toast.LENGTH_SHORT).show();
     }
 
     /** Pide a Android que no duerma la app (así lee los avisos de Telegram a cualquier hora). */

@@ -1,8 +1,9 @@
 // EntradasRM (extensión de Chrome) · parte de Telegram Web.
 // Vigila el chat del bot en web.telegram.org. Cuando llega un aviso «¡YA A LA VENTA para Socios no
 // abonados!» o «¡YA A LA VENTA para Público en general!», copia el enlace del partido en EntradasRM
-// y muestra encima de Telegram el botón «ENTRAR EN LA PREVENTA». Al pulsarlo se abre el partido en
-// una pestaña nueva y la extensión sigue sola (cola, socios, «Continuar compra») hasta zonas y asientos.
+// y ENTRA SOLA (como si pulsaras «ENTRAR EN LA PREVENTA»): abre el partido en una pestaña nueva y la
+// extensión sigue sola (cola, socios, «Continuar compra») hasta zonas y asientos. El panel encima de
+// Telegram queda con el botón por si quieres volver a entrar.
 (function () {
   const AVISO = /YA A LA VENTA para\s+(Socios no abonados|P[uú]blico en general)/i;
   // Socios no abonados: página del partido (?venta=socios). Público en general: enlace directo de compra.
@@ -53,6 +54,7 @@
         chrome.storage.local.set({ aviso: av });
         try { chrome.runtime.sendMessage({ tipo: "aviso" }); } catch (e) { /* extensión recargada */ }
         mostrar(av);
+        entrar(av);   // entra sola, sin pulsar el botón
       });
       return;
     }

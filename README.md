@@ -23,6 +23,8 @@ Cada aviso lleva el enlace de **esa venta de ese partido**:
 
 Si en algún partido el club no publica enlace directo para el público en general, va la página del partido con `?venta=publico` y EntradasRM pulsa «Comprar entradas».
 
+En cuanto EntradasRM (móvil, Windows o extensión de Chrome) recoge el enlace del aviso, **entra sola en la preventa**, como si pulsaras «ENTRAR EN LA PREVENTA», y se para en zonas y asientos. En el móvil, para que la app pueda abrirse sola, dale una vez el permiso **«Mostrar sobre otras apps»** con el botón «Permitir que se abra sola». Sin él, el aviso sale a pantalla completa y hay que tocarlo.
+
 La primera vez que se ejecuta te manda un resumen de los próximos partidos y no repite lo que ya estaba publicado.
 
 ---

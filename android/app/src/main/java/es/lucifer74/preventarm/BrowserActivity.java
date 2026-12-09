@@ -107,6 +107,7 @@ public class BrowserActivity extends Activity {
         boolean pub = i.getBooleanExtra("publico", false);
         if (url == null && i.getData() != null) url = i.getData().toString();  // enlace abierto desde Telegram
         if (url == null) url = Prefs.HOME;
+        if (i.getBooleanExtra("desdeAviso", false)) despertar();
         pub = pub || Prefs.esPublico(url);  // enlace de la venta a público en general: sin socios
         if (a && !pub && Prefs.socios(this) == 0) {
             Toast.makeText(this, "Configura los socios en la app antes de entrar", Toast.LENGTH_LONG).show();
@@ -125,6 +126,21 @@ public class BrowserActivity extends Activity {
         web.loadUrl(url);
         h.removeCallbacks(tick);
         if (auto) h.postDelayed(tick, TICK_MS);
+    }
+
+    /** Ha entrado sola con el aviso: enciende la pantalla y se ve encima de la pantalla de bloqueo. */
+    private void despertar() {
+        try {
+            if (Build.VERSION.SDK_INT >= 27) {
+                setShowWhenLocked(true);
+                setTurnScreenOn(true);
+                android.app.KeyguardManager km = (android.app.KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+                if (km != null) km.requestDismissKeyguard(this, null);  // te pide la huella / el PIN para desbloquear
+            } else {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                        | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
+            }
+        } catch (Exception ignored) { }
     }
 
     private final Runnable tick = new Runnable() {

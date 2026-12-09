@@ -3,7 +3,7 @@
 // Socios no abonados es la página del partido (?venta=socios) y en la venta a Público en general es el
 // enlace directo de compra de ese partido (tickets.realmadrid.com/…/select/<id>).
 // Recoge sola el enlace del aviso «¡YA A LA VENTA…!» del bot de Telegram (vigila el chat del bot en una
-// ventana de Telegram Web dentro de la app) y te avisa junto al reloj con el botón «ENTRAR EN LA PREVENTA».
+// ventana de Telegram Web dentro de la app) y ENTRA SOLA en la preventa, sin pulsar «ENTRAR EN LA PREVENTA».
 // Igual que la app Android: entra en la preventa del partido, valida a los socios guardados,
 // pulsa «Continuar compra» y se para en la página de zonas y asientos. Los asientos y el pago
 // los haces tú. La verificación de seguridad de la web (Cloudflare) no la toca: si aparece, la
@@ -323,7 +323,7 @@ class MainForm : Form
         }
 
         Texto("EntradasRM", new Font("Segoe UI", 18f, FontStyle.Bold), Estilo.AzulBoton);
-        Texto("Recoge sola el enlace del aviso de Telegram. Tú solo pulsas «ENTRAR EN LA PREVENTA»: entra, valida a los socios, " +
+        Texto("Recoge sola el enlace del aviso de Telegram y entra sola en la preventa, sin pulsar nada: valida a los socios, " +
               "pulsa «Continuar compra» y se para en zonas y asientos. Los asientos y el pago los haces tú.");
 
         Texto("Avisos de Telegram", Estilo.Negrita);
@@ -355,7 +355,7 @@ class MainForm : Form
         login.Click += (s, e) => Abrir(Config.Home, false);
 
         Texto("Partido", Estilo.Negrita);
-        Texto("El enlace del aviso se pone aquí solo. También puedes pegarlo a mano.");
+        Texto("El enlace del aviso se pone aquí solo y la app entra sola en la preventa. Para entrar otra vez, o con un enlace pegado a mano, usa el botón.");
         Texto("", Estilo.Negrita, Estilo.AzulBoton, avisoInfo);
         avisoInfo.Height = 24;
         enlace.PlaceholderText = "Enlace «Comprar» del aviso";
@@ -382,7 +382,7 @@ class MainForm : Form
         menu.Items.Add("Salir", null, (s, e) => { saliendo = true; Close(); });
         bandeja.ContextMenuStrip = menu;
         bandeja.DoubleClick += (s, e) => Mostrar();
-        bandeja.BalloonTipClicked += (s, e) => Entrar();
+        bandeja.BalloonTipClicked += (s, e) => Mostrar();  // ya ha entrado sola: no abre otra ventana
 
         FormClosing += (s, e) =>
         {
@@ -426,7 +426,7 @@ class MainForm : Form
 
     string NombrePartido() => cfg.AvisoPartido != "" ? cfg.AvisoPartido : Config.Partido(cfg.AvisoUrl);
 
-    /// <summary>Ha llegado el aviso «¡YA A LA VENTA…!»: se copia el enlace y se avisa con el botón.</summary>
+    /// <summary>Ha llegado el aviso «¡YA A LA VENTA…!»: se copia el enlace y se entra sola en la preventa.</summary>
     public void AvisoRecibido(string json)
     {
         Aviso a;
@@ -440,12 +440,13 @@ class MainForm : Form
         string que = NombrePartido() + " · " + Config.Etiqueta(cfg.AvisoTipo);
         avisoInfo.Text = "📩 Enlace del aviso: " + que;
         Mostrar();
-        bandeja.ShowBalloonTip(15000, "🎟️ Enlace copiado en EntradasRM", que + "\nPulsa aquí o en «ENTRAR EN LA PREVENTA».", ToolTipIcon.Info);
+        bandeja.ShowBalloonTip(15000, "🤖 EntradasRM entra sola en la preventa", que, ToolTipIcon.Info);
         Task.Run(() =>
         {
             try { for (int i = 0; i < 3; i++) { Console.Beep(1000, 200); Thread.Sleep(100); } }
             catch { System.Media.SystemSounds.Exclamation.Play(); }
         });
+        Abrir(a.enlace, true);  // como si pulsaras «ENTRAR EN LA PREVENTA»
     }
 
     void Entrar()

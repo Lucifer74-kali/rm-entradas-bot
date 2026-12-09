@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "EntradasRM",
-  "version": "1.2.0",
-  "description": "Recoge el enlace del aviso de Telegram, entra en la preventa del Real Madrid, valida a tus socios, pulsa «Continuar compra» y se para en zonas y asientos. Los asientos y el pago los haces tú.",
+  "version": "1.3.0",
+  "description": "Recoge el enlace del aviso de Telegram, entra sola en la preventa del Real Madrid, valida a tus socios, pulsa «Continuar compra» y se para en zonas y asientos. Los asientos y el pago los haces tú.",
   "permissions": ["storage"],
   "host_permissions": ["https://www.realmadrid.com/*", "https://tickets.realmadrid.com/*", "https://*.queue-it.net/*", "https://web.telegram.org/*"],
   "background": {"service_worker": "fondo.js"},

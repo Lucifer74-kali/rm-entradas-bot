@@ -2,6 +2,28 @@
  "away_info": {},
  "heartbeat": "2026-12-08T18:24:00.546342+00:00",
  "initialized": true,
+ "lista": {
+  "deportivo-de-a-coruna-real-madrid-20-12-2026": {
+   "f": "2026-12-20T20:00:00+00:00",
+   "l": [
+    [
+     "📅 domingo 20 dic a las 21:00 h · La Liga · Fuera (Estadio Abanca-Riazor)",
+     ""
+    ]
+   ],
+   "n": "Deportivo - Real Madrid"
+  },
+  "real-avila-real-madrid-17-12-2026": {
+   "f": "2026-12-17T20:00:00+00:00",
+   "l": [
+    [
+     "📅 jueves 17 dic a las 21:00 h · Copa del Rey · Fuera (Estadio Municipal Adolfo Suárez)",
+     ""
+    ]
+   ],
+   "n": "Ávila - Real Madrid"
+  }
+ },
  "news": [],
  "notified": [
   "ann|real-madrid-osasuna-13-12-2026|clubMembersCollective|2026-12-02T11:00:00+00:00",

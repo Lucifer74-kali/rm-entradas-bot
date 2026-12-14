@@ -16,6 +16,7 @@ Avisos que manda:
   🟢 La venta para socios ya está abierta
   ✈️ Aparece información de entradas en un partido fuera
   📰 Noticia nueva sobre entradas
+  🔄 Próximos partidos: información actualizada (partido nuevo, cambio de fecha/hora o de fechas de venta)
 
 Uso:
   python rm_entradas_bot.py                 # una pasada (lo que hace GitHub Actions)
@@ -352,6 +353,128 @@ def sale_line(s):
     return f"• {esc(s['label'])}{d}: {fmt_dt(s['start'])}"
 
 
+# --------------------------------------------------------------------------- lista de próximos eventos
+# Cuando cambia la información de los próximos eventos (uno nuevo, uno que desaparece de la web, otra fecha u
+# hora del evento o de su venta), el bot manda «🔄 … información actualizada» con lo que ha cambiado y la lista
+# completa. Para no avisar por un fallo puntual de la web, el cambio tiene que verse en dos lecturas seguidas.
+# Las líneas de venta dejan de contar cuando la venta ya ha abierto (de eso ya avisa «¡YA A LA VENTA!»).
+
+def _fecha_lista(s):
+    try:
+        d = datetime.fromisoformat(str(s).replace("Z", "+00:00")) if s else None
+    except ValueError:
+        return None
+    return d.replace(tzinfo=timezone.utc) if d and not d.tzinfo else d
+
+
+def entrada_lista(nombre, fecha, lineas):
+    """Un evento de la lista: nombre, fecha (para quitarlo cuando pase) y líneas [(texto, caduca)].
+    El texto ya va escapado y sin etiquetas; «caduca» es cuándo deja de contar la línea (None = nunca)."""
+    return {"n": nombre, "f": fecha.isoformat() if fecha else "",
+            "l": [[t, c.isoformat() if c else ""] for t, c in lineas]}
+
+
+def lista_viva(lista, now):
+    """{id: (fecha, nombre, líneas vigentes)} sin los eventos ya pasados ni las líneas caducadas."""
+    out = {}
+    for k, e in (lista or {}).items():
+        f = _fecha_lista(e.get("f"))
+        if f and f <= now:
+            continue
+        vivas = []
+        for t, c in e.get("l", []):
+            fc = _fecha_lista(c)
+            if not c or (fc and fc > now):
+                vivas.append(t)
+        out[k] = (e.get("f") or "9999", e.get("n") or k, tuple(vivas))
+    return out
+
+
+def mensaje_lista(antes, ahora, titulo):
+    def orden(claves, d):
+        return sorted(claves, key=lambda k: (d[k][0], d[k][1]))
+
+    nuevos = [k for k in ahora if k not in antes]
+    cambiados = [k for k in ahora if k in antes and ahora[k][1:] != antes[k][1:]]
+    quitados = [k for k in antes if k not in ahora]
+    lineas = [f"🔄 <b>{titulo}: información actualizada</b>", ""]
+    for k in orden(nuevos, ahora):
+        lineas.append(f"🆕 <b>{esc(ahora[k][1])}</b>")
+        lineas += [f"   {t}" for t in ahora[k][2]]
+    for k in orden(cambiados, ahora):
+        _, n, ls = ahora[k]
+        _, n0, ls0 = antes[k]
+        lineas.append(f"✏️ <b>{esc(n)}</b>" + (f" (antes «{esc(n0)}»)" if n0 != n else ""))
+        lineas += [f"   ➖ <s>{t}</s>" for t in ls0 if t not in ls]
+        lineas += [f"   ➕ {t}" for t in ls if t not in ls0]
+    for k in orden(quitados, antes):
+        lineas.append(f"🗑️ <b>{esc(antes[k][1])}</b>: ya no aparece en la web")
+    lineas += ["", f"📋 <b>{titulo} (lista completa)</b>"]
+    for k in orden(ahora, ahora):
+        lineas.append(f"• <b>{esc(ahora[k][1])}</b>")
+        lineas += [f"   {t}" for t in ahora[k][2]]
+    return "\n".join(lineas)
+
+
+def cambios_lista(state, actual, now, titulo):
+    """Mensaje con los cambios en la lista de próximos eventos, o None si no hay (o aún no se han confirmado)."""
+    if "lista" not in state:
+        state["lista"] = actual    # primera vez: se guarda sin avisar
+        return None
+    antes, ahora = lista_viva(state["lista"], now), lista_viva(actual, now)
+    if antes == ahora:
+        state.pop("lista_pend", None)
+        return None
+    firma = hashlib.sha1(json.dumps(sorted(ahora.items()), ensure_ascii=False).encode()).hexdigest()[:12]
+    if state.get("lista_pend") != firma:
+        state["lista_pend"] = firma   # se confirma en la próxima lectura
+        return None
+    return mensaje_lista(antes, ahora, titulo)
+
+
+def guardar_lista(state, actual):
+    state["lista"] = actual
+    state.pop("lista_pend", None)
+
+
+def trozos(text, limite=3900):
+    """Telegram no admite mensajes de más de 4096 caracteres: se parten por líneas (cada línea cierra sus etiquetas)."""
+    out, actual = [], ""
+    for linea in text.split("\n"):
+        if actual and len(actual) + len(linea) + 1 > limite:
+            out.append(actual)
+            actual = linea
+        else:
+            actual = f"{actual}\n{linea}" if actual else linea
+    if actual:
+        out.append(actual)
+    return out
+
+
+def enviar_largo(text, dry_run=False):
+    ok = True
+    for t in trozos(text):
+        ok &= send(t, dry_run=dry_run)
+        time.sleep(0.5)
+    return ok
+
+def lista_partidos(matches):
+    """Foto de los próximos partidos para el aviso «🔄 información actualizada»."""
+    out = {}
+    for m in matches:
+        where = "Bernabéu" if m["home"] else "Fuera" + (f" ({m['venue']})" if m["venue"] else "")
+        k = fmt_dt(m["kickoff"]) if m["kickoff"] else "fecha por confirmar"
+        lineas = [(esc(f"📅 {k} · {m['competition']} · {where}"), None)]
+        sales = socio_sales(m)
+        for s in sorted(sales, key=lambda x: x["start"]):
+            d = f" ({s['discount']}% dto)" if s.get("discount") else ""
+            lineas.append((esc(f"🗓️ Venta {s['label']}{d}: {fmt_dt(s['start'])}"), s["start"]))
+        if not sales and not m["home"] and (m["ti"] or m["extra"]["ticketsLink"] or m["extra"]["fanClubTicket"]):
+            lineas.append(("ℹ️ Hay información de entradas publicada", None))
+        out[m["slug"]] = entrada_lista(m["name"], m["kickoff"], lineas)
+    return out
+
+
 # --------------------------------------------------------------------------- lógica principal
 
 def load_state():
@@ -440,7 +563,12 @@ def check(dry_run=False, now=None):
             seen_news.add(path)
             messages.append(f"📰 <b>Noticia sobre entradas</b>\n\n{esc(title)}\n🔗 {BASE}{path}")
 
+    # 6) Cambios en la lista de próximos partidos
+    actual = lista_partidos(matches)
+    msg_lista = None if first_run else cambios_lista(state, actual, now, "Próximos partidos")
+
     if first_run:
+        guardar_lista(state, actual)
         # Primera ejecución: no inundar con todo lo existente; mandar un resumen.
         messages = [build_status(matches, now, intro="✅ <b>Bot de entradas del Real Madrid activado</b>\n"
                                                      "Te avisaré cuando salgan entradas para socios.\n")]
@@ -449,6 +577,9 @@ def check(dry_run=False, now=None):
     for msg in messages:
         sent_ok &= send(msg, dry_run=dry_run)
         time.sleep(1)
+    if msg_lista and enviar_largo(msg_lista, dry_run=dry_run):
+        guardar_lista(state, actual)
+        messages.append(msg_lista)
 
     # Avisos de «1 hora antes» que tocan dentro de poco: se espera al minuto exacto y se mandan.
     for aviso_at, k_rem, m, s in sorted(pendientes, key=lambda x: x[0]):

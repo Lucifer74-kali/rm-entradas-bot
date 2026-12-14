@@ -11,6 +11,7 @@ Te avisa por Telegram cuando el Real Madrid publica o abre la venta de entradas 
 | 🟢 ¡Ya a la venta! | Cuando abre la venta, con el enlace para comprar |
 | ✈️ Partido fuera | Cuando aparece información de entradas en un partido fuera de casa |
 | 📰 Noticia sobre entradas | Cuando realmadrid.com publica una noticia de entradas (así anuncia el club las ventas para partidos fuera y finales) |
+| 🔄 Información actualizada | Cuando cambia la lista de próximos partidos (partido nuevo o quitado, cambio de fecha/hora o de las fechas de venta): te manda lo que ha cambiado y la lista completa |
 
 ### Enlace «Comprar» de los avisos «¡YA A LA VENTA…!»
 

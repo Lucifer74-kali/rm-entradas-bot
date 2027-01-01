@@ -19,7 +19,7 @@ Cada aviso lleva el enlace de **esa venta de ese partido**:
 
 | Aviso | Enlace «Comprar» |
 |---|---|
-| ¡YA A LA VENTA para Socios no abonados! | Página del partido con `?venta=socios`. El club crea un enlace personal para cada socio al pulsar «Preventa Socios» con la sesión iniciada, así que EntradasRM pulsa ese botón sola, valida a los socios y pulsa «Continuar compra». |
+| ¡YA A LA VENTA para Socios no abonados! | Dos enlaces: el **directo** a la compra del partido (`tickets.realmadrid.com/…/select/<id>`), que pide nº de socio y contraseña, para tocarlo tú; y la página del partido con `?venta=socios`, que es la que usa EntradasRM para entrar sola, validar a los socios y pulsar «Continuar compra». |
 | ¡YA A LA VENTA para Público en general! | Enlace directo de compra del partido que publica el club (`https://tickets.realmadrid.com/realmadrid_futbol/select/<id>`). EntradasRM entra directamente y se para en zonas y asientos. |
 
 Si en algún partido el club no publica enlace directo para el público en general, va la página del partido con `?venta=publico` y EntradasRM pulsa «Comprar entradas».
@@ -77,5 +77,5 @@ python rm_entradas_bot.py --loop 300    # vigila cada 5 minutos mientras esté a
 ## Límites conocidos
 
 - **Partidos fuera:** el club gestiona muchas de estas ventas dentro del área privada del socio (Oficina online de Atención al Socio). El bot no entra en tu cuenta. Avisa cuando el club lo publica en la web pública: en la ficha del partido o en una noticia.
-- El calendario público solo muestra el mes en curso. Los partidos de los primeros días del mes siguiente entran cuando cambia el mes, aunque las noticias de entradas se detectan igualmente.
+- Vigila los partidos de los próximos 75 días (también los de los meses siguientes).
 - Si realmadrid.com cambia el diseño de su web, puede que haya que ajustar el script.

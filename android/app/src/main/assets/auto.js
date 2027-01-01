@@ -82,6 +82,15 @@
       return 'continuar';
     }
     if (document.readyState !== 'complete') return 'cargando';
+    // Mientras dura la venta anterior (Madridistas), el enlace lleva a …/select/<id>/presale, con un formulario
+    // de usuario y contraseña: aún no es la venta a público. Se vuelve a probar el enlace cada 10 s.
+    if (/\/select\/\d+\/presale/.test(location.pathname)) {
+      if (!S.presaleAt) S.presaleAt = now;
+      if (now - S.presaleAt < 10000) return 'cargando';
+      history.replaceState(null, '', location.pathname.replace(/\/presale.*$/, ''));
+      S.reintentar = true;
+    }
+    if (S.reintentar) return 'sinventa';
     if (cuerpo.length < 1500 && /no (est[aá]n?|se encuentra) disponible|a[uú]n no|todav[ií]a no|pr[oó]ximamente|no est[aá] a la venta|fuera de (plazo|fecha)|evento no (encontrado|disponible)/i.test(cuerpo))
       return 'sinventa';  // aún no ha abierto: la app recarga cada 7 s
     if (/\/select\//.test(location.pathname) && cuerpo.length > 200) { RM.listo(); return 'zonas'; }

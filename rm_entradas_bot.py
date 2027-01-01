@@ -52,6 +52,12 @@ import requests
 BASE = "https://www.realmadrid.com"
 CALENDAR_URL = BASE + "/es-ES/calendario?filter-football=primer-equipo-masculino&filter-basketball="
 TICKETS_LIST_URL = BASE + "/es-ES/entradas?filter-tickets=vip;general&filter-football=primer-equipo-masculino"
+# Datos del calendario para cualquier rango de fechas. Las páginas de arriba solo traen el mes en curso, y el club
+# abre la preventa de socios 2-4 semanas antes: sin esto se perdían las ventas de los partidos del mes siguiente.
+AGENDA_URL = ("https://publish.realmadrid.com/graphql/execute.json/realmadridmastersite/diaryV2"
+              "%3BfromDate={desde}T00:00:00.000Z%3BtoDate={hasta}T23:59:00.000Z"
+              "%3Balang=/content/dam/portals/realmadrid-com/es-es/sports/")
+DIAS_AGENDA = 75
 MATCH_TICKETS_URL = BASE + "/es-ES/futbol/partidos/entradas/{slug}"
 NEWS_URLS = [
     BASE + "/es-ES/noticias",
@@ -185,13 +191,24 @@ def match_name(m):
     return desc or m["slug"]
 
 
+def agenda():
+    """Partidos del primer equipo de los próximos DIAS_AGENDA días (incluidos los de los meses siguientes)."""
+    hoy = datetime.now(timezone.utc).date()
+    page = fetch(AGENDA_URL.format(desde=hoy - timedelta(days=1), hasta=hoy + timedelta(days=DIAS_AGENDA)))
+    try:
+        return first_team_matches(json.loads(page)) if page else {}
+    except json.JSONDecodeError:
+        return {}
+
+
 def get_matches():
-    """Une los partidos del calendario y del listado de entradas, y añade el detalle de entradas."""
-    matches = {}
-    for url in (CALENDAR_URL, TICKETS_LIST_URL):
-        st = ng_state(fetch(url))
-        if st:
-            matches.update(first_team_matches(st))
+    """Partidos próximos del calendario del club, con el detalle de entradas de cada uno."""
+    matches = agenda()
+    if not matches:   # respaldo: las páginas de la web (solo el mes en curso)
+        for url in (CALENDAR_URL, TICKETS_LIST_URL):
+            st = ng_state(fetch(url))
+            if st:
+                matches.update(first_team_matches(st))
     if not matches:
         raise RuntimeError("No se encontraron partidos: puede que realmadrid.com haya cambiado o bloquee la conexión.")
 
@@ -262,8 +279,40 @@ def tipo_venta(s):
     return "publico" if s["key"] == "generalPublicCollective" else "socios"
 
 
+def enlace_directo(m):
+    """Página de compra del partido (https://tickets.realmadrid.com/<canal>/select/<id>), nunca la de VIP.
+
+    Es la misma para todas las ventas de aforo general: en la preventa de socios pide nº de socio y contraseña
+    («Área exclusiva Socio / Madridista») y en la venta a público en general enseña el mapa de asientos.
+    """
+    ti = m["ti"] or {}
+    urls = [ti.get("ticketsLink")]
+    urls += [(x.get("ticketLink") or {}).get("url") for x in ti.get("purchasesSlots") or []
+             if "vip" not in str(x.get("id")).lower()]
+    for u in urls:
+        r = re.match(r"https://tickets\.realmadrid\.com/[a-z0-9_]+/select/\d+", str(u or "").strip())
+        if r:
+            return r.group(0)
+    return None
+
+
+def lineas_compra(m, s):
+    """Líneas «Comprar» del aviso.
+
+    En las ventas de socios van dos enlaces: el directo, para tocarlo, y la página del partido, que es la que usa
+    EntradasRM para entrar sola. El directo va sin «https://» (Telegram lo enlaza igual) para que las versiones
+    ya instaladas de EntradasRM no lo confundan con el suyo.
+    """
+    enlace = enlace_compra(m, s)
+    directo = enlace_directo(m)
+    if enlace.startswith("https://tickets.") or not directo or s["key"] == "seasonTicketHoldersCollective":
+        return f"🎟️ Comprar: {enlace}"
+    nota = "" if tipo_venta(s) == "publico" else "\n(te pedirá tu nº de socio y contraseña)"
+    return f"🎟️ Comprar: {directo.removeprefix('https://')}{nota}\n\n🤖 Para EntradasRM: {enlace}"
+
+
 def enlace_compra(m, s):
-    """Enlace «Comprar» que corresponde a ESTA venta de ESTE partido.
+    """Enlace que usa EntradasRM para ESTA venta de ESTE partido.
 
     - Venta con enlace directo de compra publicado por el club (público en general):
       https://tickets.realmadrid.com/realmadrid_futbol/select/<id del partido>
@@ -271,7 +320,7 @@ def enlace_compra(m, s):
       con la sesión iniciada, así que va la página del partido marcada con ?venta=socios (EntradasRM
       pulsa ese botón sola).
     """
-    link = s.get("link") or ""
+    link = (s.get("link") or "").strip()
     if link.startswith("https://tickets.realmadrid.com/") and not s.get("securized") \
             and "verify-access" not in link:
         return link
@@ -497,9 +546,11 @@ def h(obj):
 def aviso_previo(m, s, now):
     """Aviso con el enlace de compra unos minutos antes de que abra la venta."""
     mins = max(1, round((s["start"] - now).total_seconds() / 60))
+    espera = (f"\n(hasta las {s['start'].astimezone(TZ):%H:%M} h te saldrá el formulario de Socios y Madridistas: "
+              "recarga la página a esa hora)") if es_publico(s) else ""
     return (f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n"
             f"⏰ Abre en {mins} min\n\n"
-            f"{match_header(m)}\n\n{sale_line(s)}\n\n🎟️ Comprar: {enlace_compra(m, s)}")
+            f"{match_header(m)}\n\n{sale_line(s)}\n\n{lineas_compra(m, s)}{espera}")
 
 
 def check(dry_run=False, now=None):
@@ -525,7 +576,9 @@ def check(dry_run=False, now=None):
                 notified.add(k_ann)
                 if s["start"] > now:
                     messages.append(f"📢 <b>Fecha de venta para {esc(s['label'])} publicada</b>\n\n{match_header(m)}\n\n"
-                                    f"{sale_line(s)}\n\n🔗 {m['url']}")
+                                    f"{sale_line(s)}\n\n🔗 {m['url']}"
+                                    "\n(aún no se puede comprar: el enlace de compra te llega "
+                                    f"{REMINDER_MINUTES} min antes de que abra)")
             # 2) Recordatorio
             k_rem = "rem|" + base
             aviso_at = s["start"] - timedelta(minutes=REMINDER_MINUTES)
@@ -543,7 +596,7 @@ def check(dry_run=False, now=None):
                 notified.add(k_rem)
                 fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] and not es_publico(s) else ""
                 messages.append(f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n\n{match_header(m)}{fin}\n\n"
-                                f"🎟️ Comprar: {enlace_compra(m, s)}")
+                                f"{lineas_compra(m, s)}")
 
         # 4) Partidos fuera: cualquier info de entradas nueva
         if not m["home"]:
@@ -656,7 +709,7 @@ def reenviar(tipo, dry_run=False):
                 fin = f"\nHasta: {fmt_dt(s['end'])}" if s["end"] and not es_publico(s) else ""
                 msg = (f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n"
                        f"🔁 Reenvío del aviso para probar EntradasRM\n\n{match_header(m)}\n\n"
-                       f"{sale_line(s)}{fin}\n\n🎟️ Comprar: {enlace_compra(m, s)}")
+                       f"{sale_line(s)}{fin}\n\n{lineas_compra(m, s)}")
                 return send(msg, dry_run=dry_run)
     log("No hay ninguna venta de ese tipo en los próximos partidos")
     return False

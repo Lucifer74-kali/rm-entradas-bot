@@ -20,12 +20,10 @@
     const texto = crudo.replace(/\s+/g, " ");
     const m = texto.match(AVISO);
     if (!m) return null;
-    let enlace = null;
-    for (const a of msg.querySelectorAll("a[href]")) {
-      const r = (a.href || "").match(ENLACE);
-      if (r) { enlace = r[0]; break; }
-    }
-    if (!enlace) { const r = texto.match(ENLACE); enlace = r && r[0]; }
+    // En socios el aviso lleva dos enlaces: el directo (para tocarlo tú) y la página del partido, que es la de EntradasRM.
+    const enlaces = Array.from(msg.querySelectorAll("a[href]"), (a) => a.href || "").concat(texto.split(" "))
+      .map((h) => (h.match(ENLACE) || [])[0]).filter(Boolean);
+    const enlace = (/socios/i.test(m[1]) && enlaces.find((h) => /venta=socios/.test(h))) || enlaces[0];
     if (!enlace) return null;
     const nom = crudo.match(/⚽\s*([^\n]+)/);
     const partido = nom ? nom[1].trim() : enlace.includes("/entradas/")

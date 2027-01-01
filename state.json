@@ -3,28 +3,119 @@
  "heartbeat": "2026-12-29T18:25:16.402050+00:00",
  "initialized": true,
  "lista": {
-  "deportivo-de-a-coruna-real-madrid-20-12-2026": {
-   "f": "2026-12-20T20:00:00+00:00",
+  "europa-real-madrid-06-01-2027": {
+   "f": "2027-01-06T20:00:00+00:00",
    "l": [
     [
-     "📅 domingo 20 dic a las 21:00 h · La Liga · Fuera (Estadio Abanca-Riazor)",
+     "📅 miércoles 6 ene a las 21:00 h · Copa del Rey · Fuera (Estadio Nou Sardenya (Barcelona))",
      ""
     ]
    ],
-   "n": "Deportivo - Real Madrid"
+   "n": "Europa - Real Madrid"
   },
-  "real-avila-real-madrid-17-12-2026": {
-   "f": "2026-12-17T20:00:00+00:00",
+  "malaga-real-madrid-16-01-2027": {
+   "f": "2027-01-16T20:00:00+00:00",
    "l": [
     [
-     "📅 jueves 17 dic a las 21:00 h · Copa del Rey · Fuera (Estadio Municipal Adolfo Suárez)",
+     "📅 sábado 16 ene a las 21:00 h · La Liga · Fuera (Estadio La Rosaleda)",
      ""
     ]
    ],
-   "n": "Ávila - Real Madrid"
+   "n": "Málaga - Real Madrid"
+  },
+  "rayo-vallecano-real-madrid-31-01-2027": {
+   "f": "2027-01-31T00:00:00+00:00",
+   "l": [
+    [
+     "📅 domingo 31 ene a las 01:00 h · La Liga · Fuera (Estadio de Vallecas)",
+     ""
+    ]
+   ],
+   "n": "Rayo Vallecano - Real Madrid"
+  },
+  "real-madrid-getafe-03-01-2027": {
+   "f": "2027-01-03T15:15:00+00:00",
+   "l": [
+    [
+     "📅 domingo 3 ene a las 16:15 h · La Liga · Bernabéu",
+     ""
+    ],
+    [
+     "🗓️ Venta Socios no abonados (20% dto): lunes 21 dic a las 12:00 h",
+     "2026-12-21T11:00:00+00:00"
+    ],
+    [
+     "🗓️ Venta Público en general: lunes 28 dic a las 10:00 h",
+     "2026-12-28T09:00:00+00:00"
+    ]
+   ],
+   "n": "Real Madrid - Getafe"
+  },
+  "real-madrid-lask-19-01-2027": {
+   "f": "2027-01-19T20:00:00+00:00",
+   "l": [
+    [
+     "📅 martes 19 ene a las 21:00 h · Champions League · Bernabéu",
+     ""
+    ],
+    [
+     "🗓️ Venta Socios abonados (30% dto): viernes 18 dic a las 12:00 h",
+     "2026-12-18T11:00:00+00:00"
+    ],
+    [
+     "🗓️ Venta Socios afectados UEFA (30% dto): martes 22 dic a las 12:00 h",
+     "2026-12-22T11:00:00+00:00"
+    ],
+    [
+     "🗓️ Venta Socios no abonados (30% dto): miércoles 23 dic a las 10:00 h",
+     "2026-12-23T09:00:00+00:00"
+    ],
+    [
+     "🗓️ Venta Público en general: martes 29 dic a las 10:00 h",
+     "2026-12-29T09:00:00+00:00"
+    ]
+   ],
+   "n": "Real Madrid - LASK"
+  },
+  "real-madrid-levante-09-01-2027": {
+   "f": "2027-01-09T20:00:00+00:00",
+   "l": [
+    [
+     "📅 sábado 9 ene a las 21:00 h · La Liga · Bernabéu",
+     ""
+    ],
+    [
+     "🗓️ Venta Socios no abonados (20% dto): martes 29 dic a las 12:00 h",
+     "2026-12-29T11:00:00+00:00"
+    ],
+    [
+     "🗓️ Venta Público en general: lunes 4 ene a las 10:00 h",
+     "2027-01-04T09:00:00+00:00"
+    ]
+   ],
+   "n": "Real Madrid - Levante"
+  },
+  "real-madrid-real-betis-24-01-2027": {
+   "f": "2027-01-24T00:00:00+00:00",
+   "l": [
+    [
+     "📅 domingo 24 ene a las 01:00 h · La Liga · Bernabéu",
+     ""
+    ]
+   ],
+   "n": "Real Madrid - Betis"
+  },
+  "shakhtar-donetsk-real-madrid-27-01-2027": {
+   "f": "2027-01-27T20:00:00+00:00",
+   "l": [
+    [
+     "📅 miércoles 27 ene a las 21:00 h · Champions League · Fuera (Stamford Bridge)",
+     ""
+    ]
+   ],
+   "n": "Shakhtar D - Real Madrid"
   }
  },
- "lista_pend": "6113e7006584",
  "news": [
   "/es-ES/noticias/club/actualidad/anuncio-entrenamiento-puertas-abiertas-socios-14-12-2026",
   "/es-ES/noticias/club/actualidad/el-real-madrid-llevo-a-cabo-el-sorteo-de-entradas-para-el-entrenamiento-a-puerta-abierta-para-los-socios-21-12-2026",

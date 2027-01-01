@@ -55,22 +55,31 @@ public class AvisoListener extends NotificationListenerService {
                     .putBoolean("aviso_usado", false)
                     .putString("ultimo", a.url)
                     .apply();
-            entrarSola(this, a.url, a.tipo, nombre);
+            entrarSola(this, a.url, a.tipo, nombre, a.abre);
             return;
         }
     }
 
     /** Abre el partido y arranca el automático sin pulsar nada; si no se puede, notificación con el botón. */
-    static void entrarSola(Context c, String url, String tipo, String nombre) {
-        Intent entrar = intentEntrar(c, url, tipo);
-        boolean abierta = Lanzador.abrir(c, entrar, "🎟️ EntradasRM: entrando en la preventa…");
-        notificar(c, url, tipo, nombre, abierta);
+    static void entrarSola(Context c, String url, String tipo, String nombre, long abre) {
+        BrowserActivity b = BrowserActivity.ocupada();
+        if (b != null && b.esDe(url, "publico".equals(tipo) || Prefs.esPublico(url))) {
+            // Ya está dentro de esta misma venta. Si estás eligiendo asientos no se toca nada; si aún espera
+            // o está en la cola, se trae delante SIN recargar, para no perder el sitio.
+            if (b.enTusManos()) return;
+            b.ponerApertura(abre);
+        } else if (b != null) {
+            notificar(c, url, tipo, nombre, abre, false, true);  // ocupada con otro partido: solo avisa, con su botón
+            return;
+        }
+        boolean abierta = Lanzador.abrir(c, intentEntrar(c, url, tipo, abre), "🎟️ EntradasRM: entrando en la venta…");
+        notificar(c, url, tipo, nombre, abre, abierta, false);
     }
 
-    static Intent intentEntrar(Context c, String url, String tipo) {
+    static Intent intentEntrar(Context c, String url, String tipo, long abre) {
         return new Intent(c, BrowserActivity.class)
                 .putExtra("url", url).putExtra("auto", true).putExtra("publico", "publico".equals(tipo) || Prefs.esPublico(url))
-                .putExtra("desdeAviso", true)
+                .putExtra("desdeAviso", true).putExtra("abre", abre)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
     }
 
@@ -87,16 +96,16 @@ public class AvisoListener extends NotificationListenerService {
                 long hora = b.getLong("time", 0);
                 if (hora > 0 && ahora - hora > DUPLICADO_MS) continue;
                 CharSequence c = b.getCharSequence("text");
-                if (c != null) out.addAll(LectorAvisos.leer(c.toString(), Prefs.URL));
+                if (c != null) out.addAll(LectorAvisos.leer(c.toString(), Prefs.URL, hora, ahora));
             }
             return out;
         }
         for (String k : new String[]{Notification.EXTRA_BIG_TEXT, Notification.EXTRA_TEXT}) {
             CharSequence c = e.getCharSequence(k);
-            if (c != null) out.addAll(LectorAvisos.leer(c.toString(), Prefs.URL));
+            if (c != null) out.addAll(LectorAvisos.leer(c.toString(), Prefs.URL, 0, ahora));
         }
         CharSequence[] lineas = e.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
-        if (lineas != null) for (CharSequence c : lineas) if (c != null) out.addAll(LectorAvisos.leer(c.toString(), Prefs.URL));
+        if (lineas != null) for (CharSequence c : lineas) if (c != null) out.addAll(LectorAvisos.leer(c.toString(), Prefs.URL, 0, ahora));
         return out;
     }
 
@@ -126,12 +135,13 @@ public class AvisoListener extends NotificationListenerService {
     /**
      * Notificación del aviso. Si la app ya se ha abierto sola, solo informa. Si no, se abre a pantalla completa
      * (con la pantalla apagada o bloqueada entra sola) y lleva el botón «ENTRAR EN LA PREVENTA» de reserva.
+     * Con soloAvisar (estás con otro partido) nunca se abre sola: solo la notificación y el botón.
      */
-    static void notificar(Context c, String url, String tipo, String nombre, boolean abierta) {
+    static void notificar(Context c, String url, String tipo, String nombre, long abre, boolean abierta, boolean soloAvisar) {
         crearCanal(c);
         int fl = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
 
-        Intent entrar = intentEntrar(c, url, tipo);
+        Intent entrar = intentEntrar(c, url, tipo, abre);
         PendingIntent piEntrar = PendingIntent.getActivity(c, 1, entrar, fl);
         PendingIntent piApp = PendingIntent.getActivity(c, 2,
                 new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP), fl);
@@ -145,7 +155,7 @@ public class AvisoListener extends NotificationListenerService {
                 .setCategory(abierta ? Notification.CATEGORY_EVENT : Notification.CATEGORY_ALARM);
         if (!abierta) {
             b.addAction(new Notification.Action.Builder(null, "ENTRAR EN LA PREVENTA", piEntrar).build());
-            b.setFullScreenIntent(piEntrar, true);  // con la pantalla apagada o bloqueada se abre sola
+            if (!soloAvisar) b.setFullScreenIntent(piEntrar, true);  // con la pantalla apagada o bloqueada se abre sola
         }
         if (Build.VERSION.SDK_INT < 26) b.setPriority(Notification.PRIORITY_HIGH).setDefaults(Notification.DEFAULT_ALL);
         try {

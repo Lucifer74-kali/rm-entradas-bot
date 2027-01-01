@@ -29,6 +29,15 @@ jobs:
 
       - run: pip install -r requirements.txt
 
+      # GitHub borra la clave de firma del APK si nadie la usa en 7 días, y entonces la app nueva no se puede
+      # instalar encima de la anterior. Leerla aquí, en cada vuelta, la mantiene viva.
+      - name: Mantener viva la clave de firma del APK
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: ~/firma
+          key: apk-firma-v1
+
       - name: Vigilar (cada minuto durante ~5 h 40 min)
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

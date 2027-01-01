@@ -31,8 +31,10 @@
           .map((p) => p.charAt(0).toUpperCase() + p.slice(1)).join(" ")
       : "Partido";
     const publico = /p[uú]blico/i.test(m[1]);
+    const ab = texto.match(/Abre en\s+(\d+)\s+min/i);   // solo lo lleva el aviso de 1 hora antes
+    const abre = ab ? ts + parseInt(ab[1], 10) * 60000 : 0;
     return {
-      enlace, partido, ts,
+      enlace, partido, ts, abre,
       mid: bubble.getAttribute("data-peer-id") + ":" + bubble.getAttribute("data-mid"),
       tipo: publico ? "publico" : "socios",
       etiqueta: publico ? "Público en general" : "Socios no abonados",
@@ -52,7 +54,7 @@
         chrome.storage.local.set({ aviso: av });
         try { chrome.runtime.sendMessage({ tipo: "aviso" }); } catch (e) { /* extensión recargada */ }
         mostrar(av);
-        entrar(av);   // entra sola, sin pulsar el botón
+        entrar(av, true);   // entra sola, sin pulsar el botón
       });
       return;
     }
@@ -78,26 +80,26 @@
     panel.querySelector("[data-p]").textContent = av.partido;
     panel.querySelector("[data-e]").textContent = "Venta para " + av.etiqueta;
     panel.querySelector("[data-x]").onclick = () => { panel.remove(); panel = null; };
-    panel.querySelector("[data-b]").onclick = () => entrar(av);
+    panel.querySelector("[data-b]").onclick = () => entrar(av, false);
     document.documentElement.appendChild(panel);
   }
 
-  function entrar(av) {
+  // sola = true: ha entrado por el aviso. El fondo mira si ya hay una pestaña en esa venta para no abrir otra.
+  function entrar(av, sola) {
     const estado = panel && panel.querySelector("[data-s]");
     chrome.storage.local.get("socios", ({ socios = {} }) => {
       if (av.tipo === "socios" && (!socios.socio1 || !socios.clave1)) {  // en público en general no hace falta
         if (estado) estado.textContent = "Guarda antes tus socios en la extensión (icono EntradasRM).";
         return;
       }
-      chrome.storage.local.set({
-        activo: { hasta: Date.now() + 2 * 3600 * 1000, validados: 0, t0: 0, publico: av.tipo === "publico" },
-        aviso: Object.assign({}, av, { usado: true }),
-      }, () => {
-        try { chrome.runtime.sendMessage({ tipo: "abrir", url: av.enlace }); }
-        catch (e) { window.open(av.enlace, "_blank"); }
-        if (estado) estado.textContent = "✅ Abierto en una pestaña nueva. Sigue allí la barra azul.";
-        setTimeout(() => { if (panel) { panel.remove(); panel = null; } }, 4000);
-      });
+      try {
+        chrome.runtime.sendMessage({ tipo: "abrir", av, sola }, (r) => {
+          if (chrome.runtime.lastError || !estado) return;
+          if (r === "ocupada") { estado.textContent = "Estás con otro partido: pulsa el botón si quieres cambiar a este."; return; }
+          estado.textContent = r === "ya" ? "✅ Ya estaba dentro de esta venta." : "✅ Abierto en una pestaña nueva. Sigue allí la barra azul.";
+          setTimeout(() => { if (panel) { panel.remove(); panel = null; } }, 4000);
+        });
+      } catch (e) { window.open(av.enlace, "_blank"); }   // extensión recargada
     });
   }
 

@@ -5,6 +5,8 @@
 // Nunca pulsa nada de pago y no toca la verificación de seguridad de la web.
 (function () {
   const TICK_MS = 300, RECARGA_MS = 4000;
+  // Con más de 3 min por delante se recarga 1 vez por minuto, para que la web no bloquee la conexión.
+  const CERCA_MS = 180000, RECARGA_LEJOS_MS = 60000;
   const cargadaEn = Date.now();
   let activo = null, socios = {}, listo = false, ocupado = false;
 
@@ -35,6 +37,13 @@
 
   function guardarActivo() { if (activo) chrome.storage.local.set({ activo }); }
 
+  /** Desde aquí la llevas tú (asientos a la vista o «Parar»): un aviso nuevo no toca esta pestaña en 30 min. */
+  function tuya() {
+    chrome.storage.local.get("enCurso", ({ enCurso }) => {
+      if (enCurso) chrome.storage.local.set({ enCurso: Object.assign(enCurso, { listo: true, hasta: Date.now() + 30 * 60000 }) });
+    });
+  }
+
   // ----- Puente que usa auto.js (en Android es la interfaz «RM»)
   const RM = {
     inicio() { if (activo && !activo.t0) { activo.t0 = Date.now(); guardarActivo(); } },
@@ -47,6 +56,7 @@
       const pub = activo && activo.publico;
       chrome.storage.local.remove("activo");
       activo = null;
+      tuya();
       poner((pub ? "✅ Ya estás en la venta" : "✅ Socios validados" + seg) + ". ELIGE TÚ ZONA Y ASIENTOS", true);
       pitar();
       setTimeout(quitarBarra, 20000);
@@ -63,14 +73,14 @@
   }
 
   const TEXTOS = {
-    sinboton: "⏳ Esperando a que abra la venta… (recargo cada 7 s)",
+    sinboton: "⏳ Esperando a que abra la venta…",
     nosesion: "🔑 No hay sesión: inicia sesión en realmadrid.com y sigo yo",
     login: "🔑 Inicia sesión con tu cuenta de socio",
     preventa: "👆 Pulsado «Preventa Socios»…", abriendo: "👆 Pulsado «Preventa Socios»…",
     cola: "🚶 En la cola. Cuando sea tu turno valido a los socios.",
     verificacion: "🛡️ Esperando la verificación de la web: si sale la casilla, márcala tú",
     sinmas: "✅ Todos los socios validados: paso a zonas y asientos…",
-    sinventa: "⏳ Esperando a que abra la venta… (recargo cada 7 s)",
+    sinventa: "⏳ Esperando a que abra la venta…",
     bloqueado: "🛡️ La web ha bloqueado la conexión: espera un poco y recarga",
   };
 
@@ -80,9 +90,12 @@
     ocupado = true;
     try {
       const r = AUTO(cfg());
-      if (TEXTOS[r]) poner(TEXTOS[r], false);
+      const espera = r === "sinboton" || r === "sinventa", falta = (activo.abre || 0) - Date.now();
+      if (espera && falta > 0) poner("⏳ La venta abre a las " + new Date(activo.abre + 30000)
+        .toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" }) + ". Entro sola en cuanto abra: no cierres esta pestaña", false);
+      else if (TEXTOS[r]) poner(TEXTOS[r], false);
       else if (/^(validando|socio\d|mas)$/.test(r)) poner(`🔐 Validando socios (${activo.validados || 0}/${Math.max(cfg().socios.length, 1)})…`, false);
-      if ((r === "sinboton" || r === "sinventa") && Date.now() - cargadaEn > RECARGA_MS) location.reload();
+      if (espera && Date.now() - cargadaEn > (falta > CERCA_MS ? RECARGA_LEJOS_MS : RECARGA_MS)) location.reload();
     } catch (e) { /* la página cambia mientras miramos */ }
     ocupado = false;
   }
@@ -96,7 +109,7 @@
     if (ch.socios) socios = ch.socios.newValue || {};
     if (ch.activo) {
       const nuevo = ch.activo.newValue;
-      if (!nuevo && activo && !listo) poner("⏸ Automático parado: sigue tú", false);
+      if (!nuevo && activo && !listo) { poner("⏸ Automático parado: sigue tú", false); tuya(); }
       if (nuevo) { activo = Object.assign(activo || {}, nuevo); listo = false; } else activo = null;
     }
   });

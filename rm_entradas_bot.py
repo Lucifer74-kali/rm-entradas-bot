@@ -546,8 +546,8 @@ def h(obj):
 def aviso_previo(m, s, now):
     """Aviso con el enlace de compra unos minutos antes de que abra la venta."""
     mins = max(1, round((s["start"] - now).total_seconds() / 60))
-    espera = (f"\n(hasta las {s['start'].astimezone(TZ):%H:%M} h te saldrá el formulario de Socios y Madridistas: "
-              "recarga la página a esa hora)") if es_publico(s) else ""
+    espera = (f"\n(hasta las {s['start'].astimezone(TZ):%H:%M} h te saldrá el formulario de Socios y Madridistas. "
+              "EntradasRM entra sola a esa hora; si vas por el navegador, recarga la página)") if es_publico(s) else ""
     return (f"🟢 <b>¡YA A LA VENTA para {esc(s['label'])}!</b>\n"
             f"⏰ Abre en {mins} min\n\n"
             f"{match_header(m)}\n\n{sale_line(s)}\n\n{lineas_compra(m, s)}{espera}")

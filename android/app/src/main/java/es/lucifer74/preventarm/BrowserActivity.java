@@ -16,7 +16,9 @@ import android.os.Vibrator;
 import android.view.WindowManager;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -34,6 +36,12 @@ import java.util.Locale;
 /** Navegador de la app: hace la preventa sola hasta la página de zonas y asientos. */
 public class BrowserActivity extends Activity {
     private static final long TICK_MS = 300, RECARGA_MS = 4000;
+    /** Mientras falten más de 3 min para la apertura se recarga 1 vez por minuto: recargar cada pocos segundos
+     *  durante una hora puede hacer que la web bloquee la conexión justo antes de la venta. */
+    private static final long CERCA_MS = 180_000, RECARGA_LEJOS_MS = 60_000;
+    private static final long ERROR_MS = 4000, MAX_ESPERA_MS = 3 * 3600_000L, MAX_TUYA_MS = 30 * 60_000L;
+
+    private static BrowserActivity actual;  // todo se usa en el hilo principal
 
     private WebView web;
     private TextView estado;
@@ -43,6 +51,8 @@ public class BrowserActivity extends Activity {
     private boolean auto, listo, cargando, publico;
     private int validados;
     private long t0, ultimaCarga;
+    private String urlVenta = "";
+    private long abre, inicio, tuyaDesde;  // tuyaDesde: desde cuándo la llevas tú (asientos a la vista o «Parar»)
     private String ultimoEstado = "";
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -51,6 +61,7 @@ public class BrowserActivity extends Activity {
         super.onCreate(b);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         script = leerAsset("auto.js");
+        actual = this;
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -89,6 +100,14 @@ public class BrowserActivity extends Activity {
             public void onPageStarted(WebView v, String url, android.graphics.Bitmap f) { cargando = true; }
             @Override
             public void onPageFinished(WebView v, String url) { cargando = false; ultimaCarga = SystemClock.elapsedRealtime(); }
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                if (r.isForMainFrame()) reintentar();
+            }
+            @Override
+            public void onReceivedHttpError(WebView v, WebResourceRequest r, WebResourceResponse e) {
+                if (r.isForMainFrame() && e.getStatusCode() >= 500) reintentar();
+            }
         });
         col.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(col);
@@ -101,6 +120,33 @@ public class BrowserActivity extends Activity {
         abrir(i);
     }
 
+    /** La web no responde (sin conexión o saturada al abrir la venta): vuelve a entrar por el enlace. */
+    private final Runnable reentrar = () -> { if (auto && !listo) web.loadUrl(urlVenta); };
+
+    private void reintentar() {
+        if (!auto || listo) return;
+        poner("🔁 La web no responde: lo intento otra vez…", false);
+        h.removeCallbacks(reentrar);
+        h.postDelayed(reentrar, ERROR_MS);
+    }
+
+    /** El navegador de la app, si está ocupado con una venta (esperando, en la cola o contigo eligiendo); si no, null. */
+    static BrowserActivity ocupada() {
+        BrowserActivity b = actual;
+        if (b == null || b.isFinishing() || b.isDestroyed()) return null;
+        long ahora = System.currentTimeMillis();
+        if (b.enTusManos()) return ahora - b.tuyaDesde < MAX_TUYA_MS ? b : null;
+        return b.auto && ahora - Math.max(b.inicio, b.abre) < MAX_ESPERA_MS ? b : null;
+    }
+
+    boolean esDe(String url, boolean pub) { return urlVenta.equals(url) && publico == pub; }
+    boolean enTusManos() { return tuyaDesde > 0; }
+    void ponerApertura(long t) { abre = t; }
+
+    private long pausaRecarga() {
+        return abre - System.currentTimeMillis() > CERCA_MS ? RECARGA_LEJOS_MS : RECARGA_MS;
+    }
+
     private void abrir(Intent i) {
         String url = i.getStringExtra("url");
         boolean a = i.getBooleanExtra("auto", true);
@@ -109,6 +155,8 @@ public class BrowserActivity extends Activity {
         if (url == null) url = Prefs.HOME;
         if (i.getBooleanExtra("desdeAviso", false)) despertar();
         pub = pub || Prefs.esPublico(url);  // enlace de la venta a público en general: sin socios
+        // Aviso (o su botón) de la venta en la que ya está: se queda como está, sin recargar.
+        if (i.getBooleanExtra("desdeAviso", false) && ocupada() == this && esDe(url, pub)) return;
         if (a && !pub && Prefs.socios(this) == 0) {
             Toast.makeText(this, "Configura los socios en la app antes de entrar", Toast.LENGTH_LONG).show();
             a = false;
@@ -120,6 +168,8 @@ public class BrowserActivity extends Activity {
             ((android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(AvisoListener.ID_NOTIF);
         }
         publico = pub;
+        urlVenta = url; abre = i.getLongExtra("abre", 0); inicio = System.currentTimeMillis(); tuyaDesde = 0;
+        h.removeCallbacks(reentrar);
         auto = a; listo = false; validados = 0; t0 = 0;
         poner(auto ? (pub ? "🤖 Abriendo la venta a público en general…" : "🤖 Abriendo la preventa de socios…")
                 : "Inicia sesión y vuelve atrás", false);
@@ -168,8 +218,10 @@ public class BrowserActivity extends Activity {
         long ahora = SystemClock.elapsedRealtime();
         switch (r) {
             case "sinboton": case "sinventa":
-                poner("⏳ Esperando a que abra la venta… (recargo cada 7 s)", false);
-                if (!cargando && ahora - ultimaCarga > RECARGA_MS) { cargando = true; web.reload(); }
+                poner(abre > System.currentTimeMillis()
+                        ? "⏳ La venta abre a las " + android.text.format.DateFormat.format("HH:mm", abre + 30_000) + ". Entro sola en cuanto abra: no cierres la app"
+                        : "⏳ Esperando a que abra la venta…", false);
+                if (!cargando && ahora - ultimaCarga > pausaRecarga()) { cargando = true; web.reload(); }
                 break;
             case "bloqueado": poner("🛡️ La web ha bloqueado la conexión: espera un poco y recarga, o sigue desde Chrome", false); break;
             case "continuar": if (publico) poner("👆 Pulsado «Continuar compra»…", false); break;
@@ -194,7 +246,9 @@ public class BrowserActivity extends Activity {
 
     private void detener(String s) {
         auto = false;
+        tuyaDesde = System.currentTimeMillis();
         h.removeCallbacks(tick);
+        h.removeCallbacks(reentrar);
         poner(s, false);
     }
 
@@ -207,7 +261,9 @@ public class BrowserActivity extends Activity {
             h.post(() -> {
                 if (listo) return;
                 listo = true;
+                tuyaDesde = System.currentTimeMillis();
                 h.removeCallbacks(tick);
+                h.removeCallbacks(reentrar);
                 String seg = t0 > 0 ? String.format(Locale.ROOT, " en %.1f s", (SystemClock.elapsedRealtime() - t0) / 1000.0) : "";
                 poner((publico || validados == 0 ? "✅ Ya estás en la venta" : "✅ Socios validados" + seg) + ". ELIGE TÚ ZONA Y ASIENTOS", true);
                 avisar();
@@ -244,6 +300,7 @@ public class BrowserActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (actual == this) actual = null;
         h.removeCallbacksAndMessages(null);
         web.destroy();
         super.onDestroy();

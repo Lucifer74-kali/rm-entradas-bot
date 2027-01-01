@@ -69,6 +69,9 @@
       /verificaci[oó]n de seguridad|verify you are human|verifica que eres/i.test(cuerpoT.slice(0, 800))) return 'verificacion';
   if (/access blocked|acceso bloqueado/i.test(document.title)) return 'bloqueado';
 
+  // Con el mapa del estadio a la vista nunca se recarga, diga lo que diga el texto («aún no has elegido…»).
+  var mapa = !!document.querySelector('[role=application]');
+
   // Venta a público en general: el aviso trae el enlace directo de compra del partido
   // (tickets.realmadrid.com/…/select/<id>). No hay socios que validar: en cuanto se ve la página
   // de compra, se avisa para que elijas tú zona y asientos.
@@ -83,17 +86,24 @@
     }
     if (document.readyState !== 'complete') return 'cargando';
     // Mientras dura la venta anterior (Madridistas), el enlace lleva a …/select/<id>/presale, con un formulario
-    // de usuario y contraseña: aún no es la venta a público. Se vuelve a probar el enlace cada 10 s.
+    // de usuario y contraseña: aún no es la venta a público. Se vuelve a probar el enlace (la app decide cada cuánto).
     if (/\/select\/\d+\/presale/.test(location.pathname)) {
+      S.zonasAt = 0;
       if (!S.presaleAt) S.presaleAt = now;
-      if (now - S.presaleAt < 10000) return 'cargando';
+      if (now - S.presaleAt < 5000) return 'cargando';
       history.replaceState(null, '', location.pathname.replace(/\/presale.*$/, ''));
       S.reintentar = true;
     }
     if (S.reintentar) return 'sinventa';
-    if (cuerpo.length < 1500 && /no (est[aá]n?|se encuentra) disponible|a[uú]n no|todav[ií]a no|pr[oó]ximamente|no est[aá] a la venta|fuera de (plazo|fecha)|evento no (encontrado|disponible)/i.test(cuerpo))
+    if (!mapa && cuerpo.length < 1500 && /no (est[aá]n?|se encuentra) disponible|a[uú]n no|todav[ií]a no|pr[oó]ximamente|no est[aá] a la venta|fuera de (plazo|fecha)|evento no (encontrado|disponible)/i.test(cuerpo))
       return 'sinventa';  // aún no ha abierto: la app recarga cada 7 s
-    if (/\/select\//.test(location.pathname) && cuerpo.length > 200) { RM.listo(); return 'zonas'; }
+    // La página puede pintarse un instante antes de saltar a /presale: solo se da por buena si aguanta 1,5 s.
+    if (/\/select\//.test(location.pathname) && cuerpo.length > 200 && !/^\s*preventa/i.test(document.title)) {
+      if (!S.zonasAt) S.zonasAt = now;
+      if (now - S.zonasAt > 1500) { RM.listo(); return 'zonas'; }
+      return 'mirando';
+    }
+    S.zonasAt = 0;
     return 'mirando';
   }
 
@@ -174,6 +184,8 @@
   }
   // Ya en la página de zonas y asientos sin que la web pida validar socios (p. ej. cuando la venta
   // ya está abierta para todos): se espera 3 s por si sale el formulario y, si no sale, se avisa.
+  if (!mapa && document.readyState === 'complete' && cuerpoT.length < 1500 && /no (est[aá]n?|se encuentra) disponible|a[uú]n no|todav[ií]a no|pr[oó]ximamente|no est[aá] a la venta|fuera de (plazo|fecha)|evento no (encontrado|disponible)/i.test(cuerpoT))
+    return 'sinventa';  // aún no ha abierto: se recarga, no se da por buena
   if (/\/select\//.test(location.pathname) && document.readyState === 'complete' && cuerpoT.length > 200) {
     if (!S.zonasAt) S.zonasAt = now;
     if (now - S.zonasAt > 3000) { RM.listo(); return 'zonas'; }

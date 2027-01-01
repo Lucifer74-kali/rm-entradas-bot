@@ -44,8 +44,12 @@ $("activar").onclick = async () => {
   const datos = { socios: s, activo: { hasta: Date.now() + 2 * 3600 * 1000, validados: 0, t0: 0, publico } };
   if (aviso && aviso.enlace === url) datos.aviso = Object.assign({}, aviso, { usado: true });
   await chrome.storage.local.set(datos);
+  let tabId = tab && tab.id;
   if (tab && (tab.url || "").split("#")[0] === url) chrome.tabs.reload(tab.id);
-  else chrome.tabs.create({ url, active: true });
+  else tabId = (await chrome.tabs.create({ url, active: true })).id;
+  await chrome.storage.local.set({
+    enCurso: { url, tipo: publico ? "publico" : "socios", tabId, hasta: datos.activo.hasta, listo: false },
+  });
   window.close();
 };
 

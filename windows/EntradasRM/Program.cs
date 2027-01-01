@@ -422,7 +422,9 @@ class MainForm : Form
         if (e == "login" && !oculta) telegram?.Mostrar();
     }
 
-    record Aviso(string enlace, long ts, string mid, string tipo, string partido = "");
+    record Aviso(string enlace, long ts, string mid, string tipo, string partido = "", long abre = 0);
+
+    BrowserForm enCurso;  // ventana de la última venta abierta
 
     string NombrePartido() => cfg.AvisoPartido != "" ? cfg.AvisoPartido : Config.Partido(cfg.AvisoUrl);
 
@@ -439,6 +441,16 @@ class MainForm : Form
         enlace.Text = a.enlace;
         string que = NombrePartido() + " · " + Config.Etiqueta(cfg.AvisoTipo);
         avisoInfo.Text = "📩 Enlace del aviso: " + que;
+        if (enCurso != null && enCurso.Ocupada)
+        {
+            if (enCurso.EsDe(a.enlace, cfg.AvisoTipo == "publico"))
+            {
+                // Ya está dentro de esta venta: si eliges asientos no se toca; si espera, se pone delante sin recargar.
+                if (!enCurso.EnTusManos) { enCurso.Abre = a.abre; enCurso.AlFrente(); }
+            }
+            else bandeja.ShowBalloonTip(15000, "🎟️ Otra venta: enlace copiado", que + "\nEstás con otro partido. Para cambiar: ENTRAR EN LA PREVENTA.", ToolTipIcon.Info);
+            return;
+        }
         Mostrar();
         bandeja.ShowBalloonTip(15000, "🤖 EntradasRM entra sola en la preventa", que, ToolTipIcon.Info);
         Task.Run(() =>
@@ -446,7 +458,7 @@ class MainForm : Form
             try { for (int i = 0; i < 3; i++) { Console.Beep(1000, 200); Thread.Sleep(100); } }
             catch { System.Media.SystemSounds.Exclamation.Play(); }
         });
-        Abrir(a.enlace, true);  // como si pulsaras «ENTRAR EN LA PREVENTA»
+        Abrir(a.enlace, true, a.abre);  // como si pulsaras «ENTRAR EN LA PREVENTA»
     }
 
     void Entrar()
@@ -464,13 +476,15 @@ class MainForm : Form
         cfg.Guardar();
     }
 
-    void Abrir(string url, bool auto)
+    void Abrir(string url, bool auto, long abre = 0)
     {
         GuardarCampos();
         bool publico = auto && (Config.EsPublico(url) || (url == cfg.AvisoUrl && cfg.AvisoTipo == "publico"));
         if (auto && !publico && cfg.Socios().Count == 0) { MessageBox.Show("Pon al menos el socio 1 y su contraseña.", "EntradasRM"); return; }
         if (auto) { cfg.Ultimo = url; cfg.Guardar(); }
-        new BrowserForm(url, auto, publico, cfg).Show(this);
+        var v = new BrowserForm(url, auto, publico, cfg) { Abre = abre };
+        if (auto) enCurso = v;
+        v.Show(this);
     }
 }
 
@@ -549,6 +563,18 @@ class TelegramForm : Form
 class BrowserForm : Form
 {
     const int TickMs = 300, RecargaMs = 4000;
+    // Con más de 3 min por delante se recarga 1 vez por minuto, para que la web no bloquee la conexión.
+    const long CercaMs = 180_000, RecargaLejosMs = 60_000;
+    static long Ahora => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    /// <summary>Hora (Unix, ms) a la que abre la venta; 0 = ya abierta o no se sabe.</summary>
+    public long Abre { get; set; }
+    readonly long inicio = Ahora;
+    long tuyaDesde;  // desde cuándo la llevas tú (asientos a la vista o «Parar»)
+    public bool EnTusManos => tuyaDesde > 0;
+    public bool Ocupada => !IsDisposed && !Disposing &&
+        (EnTusManos ? Ahora - tuyaDesde < 30 * 60_000L : auto && Ahora - Math.Max(inicio, Abre) < 3 * 3600_000L);
+    public bool EsDe(string u, bool pub) => url == u && publico == pub;
     readonly WebView2 web = new() { Dock = DockStyle.Fill };
     readonly Label estado = new() { Dock = DockStyle.Fill, ForeColor = Color.White, Font = new Font("Segoe UI", 11f), TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(10, 0, 0, 0) };
     readonly Button parar = new() { Dock = DockStyle.Right, Width = 110, FlatStyle = FlatStyle.Flat, ForeColor = Color.White, BackColor = Estilo.AzulBoton, Font = new Font("Segoe UI", 10f, FontStyle.Bold) };
@@ -608,7 +634,19 @@ class BrowserForm : Form
         // Los enlaces que abren pestaña nueva («Preventa Socios») se abren en esta misma ventana.
         cw.NewWindowRequested += (s, e) => { e.Handled = true; cw.Navigate(e.Uri); };
         cw.NavigationStarting += (s, e) => cargando = true;
-        cw.NavigationCompleted += (s, e) => { cargando = false; ultimaCarga = reloj.ElapsedMilliseconds; };
+        cw.NavigationCompleted += async (s, e) =>
+        {
+            cargando = false; ultimaCarga = reloj.ElapsedMilliseconds;
+            bool caida = !e.IsSuccess && (e.HttpStatusCode >= 500 || e.WebErrorStatus is CoreWebView2WebErrorStatus.Timeout
+                or CoreWebView2WebErrorStatus.ServerUnreachable or CoreWebView2WebErrorStatus.CannotConnect
+                or CoreWebView2WebErrorStatus.ConnectionReset or CoreWebView2WebErrorStatus.ConnectionAborted
+                or CoreWebView2WebErrorStatus.Disconnected or CoreWebView2WebErrorStatus.HostNameNotResolved);
+            if (!caida || !this.auto || listo) return;
+            // La web no responde (saturada al abrir la venta): vuelve a entrar por el enlace.
+            Poner("🔁 La web no responde: lo intento otra vez…", false);
+            await Task.Delay(4000);
+            if (this.auto && !listo && !cargando && !IsDisposed) cw.Navigate(url);
+        };
         cw.Navigate(url);
         if (auto) timer.Start();
     }
@@ -633,8 +671,10 @@ class BrowserForm : Form
         switch (r)
         {
             case "sinboton": case "sinventa":
-                Poner("⏳ Esperando a que abra la venta… (recargo cada 7 s)", false);
-                if (!cargando && reloj.ElapsedMilliseconds - ultimaCarga > RecargaMs) { cargando = true; web.CoreWebView2.Reload(); }
+                long falta = Abre - Ahora;
+                Poner(falta > 0 ? $"⏳ La venta abre a las {DateTimeOffset.FromUnixTimeMilliseconds(Abre + 30_000).ToLocalTime():HH:mm}. Entro sola en cuanto abra: no cierres esta ventana"
+                                : "⏳ Esperando a que abra la venta…", false);
+                if (!cargando && reloj.ElapsedMilliseconds - ultimaCarga > (falta > CercaMs ? RecargaLejosMs : RecargaMs)) { cargando = true; web.CoreWebView2.Reload(); }
                 break;
             case "nosesion": Poner("🔑 No hay sesión: inicia sesión aquí mismo y sigo yo", false); break;
             case "login": Poner("🔑 Inicia sesión con tu cuenta de socio", false); break;
@@ -663,6 +703,7 @@ class BrowserForm : Form
             case "listo":
                 if (listo) return;
                 listo = true;
+                tuyaDesde = Ahora;
                 timer.Stop();
                 string seg = t0 >= 0 ? $" en {(reloj.ElapsedMilliseconds - t0) / 1000.0:0.0} s" : "";
                 Poner((publico || validados == 0 ? "✅ Ya estás en la venta" : "✅ Socios validados" + seg) + ". ELIGE TÚ ZONA Y ASIENTOS", true);
@@ -681,13 +722,14 @@ class BrowserForm : Form
     void Detener(string s)
     {
         auto = false;
+        tuyaDesde = Ahora;
         timer.Stop();
         Poner(s, false);
     }
 
     [DllImport("user32.dll")] static extern bool FlashWindow(IntPtr hwnd, bool invert);
 
-    void Avisar()
+    public void AlFrente()
     {
         try
         {
@@ -696,6 +738,11 @@ class BrowserForm : Form
             FlashWindow(Handle, true);
         }
         catch { }
+    }
+
+    void Avisar()
+    {
+        AlFrente();
         Task.Run(() =>
         {
             try { for (int i = 0; i < 3; i++) { Console.Beep(1200, 250); Thread.Sleep(120); } }

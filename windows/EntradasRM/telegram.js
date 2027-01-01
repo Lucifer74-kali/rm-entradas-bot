@@ -40,7 +40,9 @@
     const enlace = (/socios/i.test(m[1]) && enlaces.find((h) => /venta=socios/.test(h))) || enlaces[0];
     if (!enlace) return null;
     const nom = crudo.match(/⚽\s*([^\n]+)/);
-    return { enlace, ts, partido: nom ? nom[1].trim() : "", mid: b.getAttribute("data-peer-id") + ":" + b.getAttribute("data-mid"),
+    const ab = texto.match(/Abre en\s+(\d+)\s+min/i);   // solo lo lleva el aviso de 1 hora antes
+    const abre = ab ? ts + parseInt(ab[1], 10) * 60000 : 0;
+    return { enlace, ts, abre, partido: nom ? nom[1].trim() : "", mid: b.getAttribute("data-peer-id") + ":" + b.getAttribute("data-mid"),
              tipo: /p[uú]blico/i.test(m[1]) ? "publico" : "socios" };
   }
 

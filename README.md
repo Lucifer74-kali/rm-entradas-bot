@@ -77,5 +77,6 @@ python rm_entradas_bot.py --loop 300    # vigila cada 5 minutos mientras esté a
 ## Límites conocidos
 
 - **Partidos fuera:** el club gestiona muchas de estas ventas dentro del área privada del socio (Oficina online de Atención al Socio). El bot no entra en tu cuenta. Avisa cuando el club lo publica en la web pública: en la ficha del partido o en una noticia.
+- EntradasRM entra con el aviso de 1 hora antes y espera dentro: recarga 1 vez por minuto hasta 3 min antes de abrir y luego cada pocos segundos. Con el aviso de «ya abierta» vuelve a entrar solo si la habías cerrado; si está en la cola o estás eligiendo asientos, no recarga nada.
 - Vigila los partidos de los próximos 75 días (también los de los meses siguientes).
 - Si realmadrid.com cambia el diseño de su web, puede que haya que ajustar el script.
